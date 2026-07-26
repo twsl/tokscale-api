@@ -26,7 +26,8 @@
         "ghcr.io/dhoeric/features/act:1": {},
         "ghcr.io/devcontainers/features/docker-in-docker:4": {
             "moby": false
-        }
+        },
+        "ghcr.io/devcontainers-extra/features/bun:1": {}
     },
     // Use 'forwardPorts' to make a list of ports inside the container available locally.
     // "forwardPorts": [],

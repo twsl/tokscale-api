@@ -1,0 +1,708 @@
+openapi: 3.1.0
+info:
+  title: Tokscale API
+  description: |
+    Tokscale social platform API for AI token usage analytics.
+    
+    The Tokscale API enables users to:
+    - Authenticate via device flow or API tokens
+    - Submit token usage data from various AI coding assistants
+    - Track and analyze AI usage patterns across devices
+    
+    ## Authentication
+    
+    The API supports two authentication methods:
+    
+    1. **Device Flow (OAuth 2.0)**: Browser-based authentication for interactive use
+    2. **API Tokens**: Long-lived tokens starting with `tt_` for automation and scripts
+    
+    API tokens can be provided via:
+    - `Authorization: Bearer <token>` header
+    - `TOKSCALE_API_TOKEN` environment variable
+    - Stored credentials from `tokscale login`
+    
+    ## Base URL
+    
+    Default: `https://tokscale.ai`
+    
+    Override via `TOKSCALE_API_URL` environment variable for development/testing.
+  version: 1.0.0
+  contact:
+    name: Tokscale
+    url: https://tokscale.ai
+  license:
+    name: MIT
+    url: https://github.com/junhoyeo/tokscale/blob/main/LICENSE
+
+servers:
+  - url: https://tokscale.ai
+    description: Production server
+  - url: http://localhost:3000
+    description: Local development server
+
+tags:
+  - name: Authentication
+    description: Device flow and token-based authentication
+  - name: Submission
+    description: Usage data submission endpoints
+  - name: User
+    description: User profile and account management
+
+paths:
+  /api/auth/device:
+    post:
+      tags:
+        - Authentication
+      summary: Initialize device authorization flow
+      description: |
+        Starts the OAuth 2.0 device authorization flow.
+        
+        Returns a device code and user code that the client displays to the user.
+        The user must visit the verification URL and enter the user code to authorize the device.
+        
+        The client should then poll `/api/auth/device/poll` to check if authorization is complete.
+      operationId: initiateDeviceAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceAuthRequest'
+      responses:
+        '200':
+          description: Device authorization initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceAuthResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/device/poll:
+    post:
+      tags:
+        - Authentication
+      summary: Poll for device authorization completion
+      description: |
+        Polls the server to check if the user has completed the device authorization flow.
+        
+        The client should poll at the interval specified in the device auth response.
+        Continue polling until:
+        - Status is "complete" (user authorized)
+        - Status is "expired" (device code expired)
+        - Maximum attempts reached (typically 180 attempts × interval seconds)
+      operationId: pollDeviceAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicePollRequest'
+      responses:
+        '200':
+          description: Poll result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePollResponse'
+        '400':
+          description: Invalid device code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/token:
+    get:
+      tags:
+        - Authentication
+      summary: Validate API token
+      description: |
+        Validates an API token and returns the associated user information.
+        
+        Used by `tokscale login --token <token>` to verify a token before storing it locally.
+      operationId: validateToken
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Token is valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenValidationResponse'
+        '401':
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/submit:
+    post:
+      tags:
+        - Submission
+      summary: Submit usage data
+      description: |
+        Submits token usage data to the Tokscale social platform.
+        
+        The payload includes:
+        - **Metadata**: Generation timestamp, CLI version, date range
+        - **Device**: Optional device identifier for multi-device tracking
+        - **Summary**: Aggregate statistics (total tokens, cost, active days, etc.)
+        - **Years**: Yearly breakdown of usage
+        - **Contributions**: Daily usage data with per-client/model breakdown
+        - **Time Metrics**: Optional session timing analytics
+        - **MCP Servers**: Optional list of discovered MCP server names
+        
+        The server validates the submission and may return warnings for:
+        - Cost without token attribution (except legacy Cursor premium-tool-call)
+        - Date range inconsistencies
+        - Unknown client/model combinations
+        
+        Submissions are idempotent - submitting the same data twice will not duplicate entries.
+      operationId: submitUsage
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenContributionData'
+      responses:
+        '200':
+          description: Submission successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitResponse'
+        '400':
+          description: Invalid submission data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: API Token
+      description: |
+        API token starting with `tt_`.
+        
+        Obtain via:
+        - `tokscale login` (device flow)
+        - `tokscale login --token <token>` (existing token)
+        - Tokscale web dashboard
+
+  schemas:
+    DeviceAuthRequest:
+      type: object
+      required:
+        - deviceName
+      properties:
+        deviceName:
+          type: string
+          description: Human-readable device name (e.g., "CLI on MacBook-Pro")
+          example: "CLI on MacBook-Pro"
+          maxLength: 120
+
+    DeviceAuthResponse:
+      type: object
+      required:
+        - deviceCode
+        - userCode
+        - verificationUrl
+        - expiresIn
+        - interval
+      properties:
+        deviceCode:
+          type: string
+          description: Unique device code for polling (not shown to user)
+          example: "dc_abc123def456"
+        userCode:
+          type: string
+          description: Short code user enters at verification URL
+          example: "ABCD-EFGH"
+          pattern: '^[A-Z]{4}-[A-Z]{4}$'
+        verificationUrl:
+          type: string
+          format: uri
+          description: URL user visits to authorize the device
+          example: "https://tokscale.ai/device"
+        expiresIn:
+          type: integer
+          description: Device code expiration time in seconds
+          example: 1800
+        interval:
+          type: integer
+          description: Recommended polling interval in seconds
+          example: 5
+
+    DevicePollRequest:
+      type: object
+      required:
+        - deviceCode
+      properties:
+        deviceCode:
+          type: string
+          description: Device code from initial authorization request
+          example: "dc_abc123def456"
+
+    DevicePollResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - pending
+            - complete
+            - expired
+          description: Authorization status
+        token:
+          type: string
+          description: API token (only present when status is "complete")
+          example: "tt_xyz789abc"
+        user:
+          $ref: '#/components/schemas/UserInfo'
+        error:
+          type: string
+          description: Error message (if status is "expired" or error occurred)
+
+    TokenValidationResponse:
+      type: object
+      required:
+        - user
+      properties:
+        user:
+          $ref: '#/components/schemas/UserInfo'
+
+    UserInfo:
+      type: object
+      required:
+        - username
+      properties:
+        username:
+          type: string
+          description: User's username
+          example: "alice"
+        avatarUrl:
+          type: string
+          format: uri
+          description: URL to user's avatar image
+          example: "https://avatars.githubusercontent.com/u/12345"
+
+    TokenContributionData:
+      type: object
+      required:
+        - meta
+        - summary
+        - years
+        - contributions
+      properties:
+        meta:
+          $ref: '#/components/schemas/ExportMeta'
+        device:
+          $ref: '#/components/schemas/SubmitDevice'
+        summary:
+          $ref: '#/components/schemas/DataSummary'
+        years:
+          type: array
+          items:
+            $ref: '#/components/schemas/YearSummary'
+          description: Yearly usage breakdown
+        contributions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyContribution'
+          description: Daily usage data
+        timeMetrics:
+          $ref: '#/components/schemas/TimeMetrics'
+        mcpServers:
+          type: array
+          items:
+            type: string
+          description: List of discovered MCP server names
+          example: ["filesystem", "github", "postgres"]
+
+    ExportMeta:
+      type: object
+      required:
+        - generatedAt
+        - version
+        - dateRange
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp when the export was generated
+          example: "2024-01-15T10:30:00Z"
+        version:
+          type: string
+          description: CLI version that generated the export
+          example: "1.2.0"
+        dateRange:
+          $ref: '#/components/schemas/DateRange'
+
+    DateRange:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          format: date
+          description: Start date of the data range (ISO 8601 date)
+          example: "2024-01-01"
+        end:
+          type: string
+          format: date
+          description: End date of the data range (ISO 8601 date)
+          example: "2024-01-15"
+
+    SubmitDevice:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: Unique device identifier
+          example: "dev_abc123-def456-ghi789"
+          maxLength: 96
+          pattern: '^[a-zA-Z0-9._:-]+$'
+        name:
+          type: string
+          description: Human-readable device name
+          example: "CLI on MacBook-Pro"
+          maxLength: 120
+
+    DataSummary:
+      type: object
+      required:
+        - totalTokens
+        - totalCost
+        - totalDays
+        - activeDays
+        - averagePerDay
+        - maxCostInSingleDay
+        - clients
+        - models
+      properties:
+        totalTokens:
+          type: integer
+          format: int64
+          description: Total tokens across all usage
+          example: 15000000
+        totalCost:
+          type: number
+          format: double
+          description: Total cost in USD
+          example: 45.67
+        totalDays:
+          type: integer
+          description: Total days in the date range
+          example: 30
+        activeDays:
+          type: integer
+          description: Days with at least one message
+          example: 22
+        averagePerDay:
+          type: number
+          format: double
+          description: Average tokens per day
+          example: 681818.18
+        maxCostInSingleDay:
+          type: number
+          format: double
+          description: Maximum cost in a single day
+          example: 12.50
+        clients:
+          type: array
+          items:
+            type: string
+          description: List of client names (e.g., "claude", "cursor", "copilot")
+          example: ["claude", "cursor"]
+        models:
+          type: array
+          items:
+            type: string
+          description: List of model IDs used
+          example: ["claude-3-5-sonnet-20241022", "gpt-4o"]
+
+    YearSummary:
+      type: object
+      required:
+        - year
+        - totalTokens
+        - totalCost
+        - range
+      properties:
+        year:
+          type: string
+          description: Year (e.g., "2024")
+          example: "2024"
+        totalTokens:
+          type: integer
+          format: int64
+          description: Total tokens for this year
+          example: 15000000
+        totalCost:
+          type: number
+          format: double
+          description: Total cost for this year in USD
+          example: 45.67
+        range:
+          $ref: '#/components/schemas/DateRange'
+
+    DailyContribution:
+      type: object
+      required:
+        - date
+        - totals
+        - intensity
+        - tokenBreakdown
+        - clients
+      properties:
+        date:
+          type: string
+          format: date
+          description: Date (ISO 8601)
+          example: "2024-01-15"
+        totals:
+          $ref: '#/components/schemas/DailyTotals'
+        intensity:
+          type: integer
+          minimum: 0
+          maximum: 255
+          description: Usage intensity level (0-255) for contribution graph visualization
+          example: 128
+        tokenBreakdown:
+          $ref: '#/components/schemas/TokenBreakdown'
+        clients:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceContribution'
+          description: Per-client/model breakdown for this day
+        activeTimeMs:
+          type: integer
+          format: int64
+          description: Total active time in milliseconds
+          example: 3600000
+
+    DailyTotals:
+      type: object
+      required:
+        - tokens
+        - cost
+        - messages
+      properties:
+        tokens:
+          type: integer
+          format: int64
+          description: Total tokens for this day
+          example: 50000
+        cost:
+          type: number
+          format: double
+          description: Total cost for this day in USD
+          example: 1.50
+        messages:
+          type: integer
+          description: Number of messages for this day
+          example: 42
+
+    TokenBreakdown:
+      type: object
+      required:
+        - input
+        - output
+        - cacheRead
+        - cacheWrite
+        - reasoning
+      properties:
+        input:
+          type: integer
+          format: int64
+          description: Input/prompt tokens
+          example: 30000
+        output:
+          type: integer
+          format: int64
+          description: Output/completion tokens
+          example: 20000
+        cacheRead:
+          type: integer
+          format: int64
+          description: Cache read tokens (prompt caching)
+          example: 5000
+        cacheWrite:
+          type: integer
+          format: int64
+          description: Cache write tokens (prompt caching)
+          example: 3000
+        reasoning:
+          type: integer
+          format: int64
+          description: Reasoning/thinking tokens (o1 models)
+          example: 10000
+
+    SourceContribution:
+      type: object
+      required:
+        - client
+        - modelId
+        - tokens
+        - cost
+        - messages
+      properties:
+        client:
+          type: string
+          description: Client name (e.g., "claude", "cursor", "copilot")
+          example: "claude"
+        modelId:
+          type: string
+          description: Model identifier
+          example: "claude-3-5-sonnet-20241022"
+        providerId:
+          type: string
+          description: Provider identifier (optional, for multi-provider models)
+          example: "anthropic"
+        tokens:
+          $ref: '#/components/schemas/TokenBreakdown'
+        cost:
+          type: number
+          format: double
+          description: Cost for this client/model combination in USD
+          example: 0.75
+        messages:
+          type: integer
+          description: Number of messages for this client/model
+          example: 21
+
+    TimeMetrics:
+      type: object
+      required:
+        - totalActiveTimeMs
+        - longestContinuousMs
+        - maxConcurrentSessions
+        - sessionCount
+      properties:
+        totalActiveTimeMs:
+          type: integer
+          format: int64
+          description: Total active time across all sessions in milliseconds
+          example: 7200000
+        longestContinuousMs:
+          type: integer
+          format: int64
+          description: Longest continuous session in milliseconds
+          example: 1800000
+        maxConcurrentSessions:
+          type: integer
+          description: Maximum number of concurrent sessions
+          example: 3
+        sessionCount:
+          type: integer
+          description: Total number of sessions
+          example: 15
+
+    SubmitResponse:
+      type: object
+      properties:
+        submissionId:
+          type: string
+          description: Unique identifier for this submission
+          example: "sub_abc123def456"
+        username:
+          type: string
+          description: Username of the authenticated user
+          example: "alice"
+        metrics:
+          $ref: '#/components/schemas/SubmitMetrics'
+        warnings:
+          type: array
+          items:
+            type: string
+          description: Non-fatal warnings about the submission
+          example: ["Some entries had cost without token attribution"]
+
+    SubmitMetrics:
+      type: object
+      properties:
+        totalTokens:
+          type: integer
+          format: int64
+          description: Total tokens recorded in the submission
+          example: 15000000
+        totalCost:
+          type: number
+          format: double
+          description: Total cost recorded in the submission
+          example: 45.67
+        activeDays:
+          type: integer
+          description: Number of active days in the submission
+          example: 22
+        sources:
+          type: array
+          items:
+            type: string
+          description: List of data sources processed
+          example: ["claude", "cursor"]
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Error message
+          example: "Invalid API token"
+
+    SubmitErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Error message
+          example: "Submission validation failed"
+        details:
+          type: array
+          items:
+            type: string
+          description: Detailed error messages
+          example:
+            - "Row 42: Cost submitted without tokens for model 'unknown-model'"
+            - "Date range is invalid: end date is before start date"

@@ -1,0 +1,2 @@
+class DeviceCodeError(Exception):
+    pass

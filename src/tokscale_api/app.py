@@ -1,0 +1,83 @@
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from tokscale_api.__about__ import __version__
+from tokscale_api.api import authentication_router, submission_router
+from tokscale_api.core import (
+    AuthenticationError,
+    AuthService,
+    DeviceAuthorizationStore,
+    Settings,
+    SubmissionService,
+    TokenStore,
+)
+from tokscale_api.utils import error_response
+
+
+def create_app(
+    settings: Settings | None = None,
+    auth_service: AuthService | None = None,
+    submission_service: SubmissionService | None = None,
+) -> FastAPI:
+    application_settings = settings or Settings.from_environment()
+    application = FastAPI(
+        title="Tokscale API",
+        description="Tokscale social platform API for AI token usage analytics.",
+        version=__version__,
+        contact={"name": "Tokscale", "url": "https://tokscale.twsl.dev"},
+        license_info={"name": "MIT", "url": "https://github.com/twsl/tokscale-api/blob/main/LICENSE"},
+        openapi_version="3.1.0",
+        servers=[
+            {"url": "https://tokscale.twsl.dev", "description": "Production server"},
+            {"url": "http://localhost:3000", "description": "Local development server"},
+        ],
+        openapi_tags=[
+            {"name": "Authentication", "description": "Device flow and token-based authentication"},
+            {"name": "Submission", "description": "Usage data submission endpoints"},
+            {"name": "User", "description": "User profile and account management"},
+        ],
+    )
+    application.state.auth_service = auth_service or _auth_service(application_settings)
+    application.state.submission_service = submission_service or SubmissionService()
+    application.include_router(authentication_router)
+    application.include_router(submission_router)
+    _register_exception_handlers(application)
+    return application
+
+
+def _auth_service(settings: Settings) -> AuthService:
+    token_store = TokenStore()
+    if settings.bootstrap_token is not None and settings.bootstrap_user is not None:
+        token_store.add(settings.bootstrap_token, settings.bootstrap_user)
+    return AuthService(
+        token_store=token_store,
+        device_authorizations=DeviceAuthorizationStore(),
+        verification_url=settings.verification_url,
+    )
+
+
+def _register_exception_handlers(application: FastAPI) -> None:
+    application.add_exception_handler(AuthenticationError, _authentication_error_handler)
+    application.add_exception_handler(RequestValidationError, _request_validation_error_handler)
+    application.add_exception_handler(Exception, _server_error_handler)
+
+
+async def _authentication_error_handler(_: Request, error: Exception) -> JSONResponse:
+    return error_response(status_code=401, error=str(error))
+
+
+async def _request_validation_error_handler(request: Request, error: Exception) -> JSONResponse:
+    if not isinstance(error, RequestValidationError):
+        return error_response(status_code=500, error="Server error")
+    if request.url.path == "/api/submit":
+        details = [validation_error["msg"] for validation_error in error.errors()]
+        return error_response(status_code=400, error="Submission validation failed", details=details)
+    return error_response(status_code=400, error="Invalid request")
+
+
+async def _server_error_handler(_: Request, __: Exception) -> JSONResponse:
+    return error_response(status_code=500, error="Server error")
+
+
+app = create_app()

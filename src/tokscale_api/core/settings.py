@@ -9,6 +9,7 @@ class Settings:
     verification_url: str
     bootstrap_token: str | None
     bootstrap_user: UserIdentity | None
+    database_url: str = "sqlite:///tokscale-api.db"
     oauth_authorization_url: str | None = None
     oauth_avatar_url_field: str = "picture"
     oauth_callback_url: str | None = None
@@ -65,6 +66,7 @@ class Settings:
             ),
             bootstrap_token=bootstrap_token,
             bootstrap_user=bootstrap_user,
+            database_url=os.getenv("TOKSCALE_DATABASE_URL", "sqlite:///tokscale-api.db"),
             oauth_authorization_url=(
                 "https://github.com/login/oauth/authorize" if use_github_oauth else oauth_authorization_url
             ),

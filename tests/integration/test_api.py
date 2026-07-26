@@ -129,6 +129,53 @@ def test_oauth_approves_device_authorization(mocker) -> None:
     user_from_code.assert_awaited_once()
 
 
+def test_oauth_authorization_persists_between_apps(mocker, settings: Settings) -> None:
+    oauth_settings = Settings(
+        verification_url="https://tokscale.ai/oauth/authorize?user_code={user_code}",
+        bootstrap_token=None,
+        bootstrap_user=None,
+        database_url=settings.database_url,
+        oauth_authorization_url="https://github.com/login/oauth/authorize",
+        oauth_avatar_url_field="avatar_url",
+        oauth_callback_url="https://tokscale.ai/oauth/callback",
+        oauth_client_id="github-client-id",
+        oauth_client_secret="github-client-secret",
+        oauth_scopes="read:user user:email",
+        oauth_token_url="https://github.com/login/oauth/access_token",
+        oauth_username_field="login",
+        oauth_userinfo_url="https://api.github.com/user",
+        use_github_oauth=True,
+    )
+    with TestClient(create_app(settings=oauth_settings)) as first_client:
+        initiated = first_client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
+        verification_url = initiated.json()["verificationUrl"]
+        start_response = first_client.get(verification_url, follow_redirects=False)
+        query = parse_qs(urlparse(start_response.headers["location"]).query)
+
+    with TestClient(create_app(settings=oauth_settings)) as second_client:
+        user_from_code = mocker.patch.object(
+            second_client.app.state.oauth_service._oauth_client,
+            "user_from_code",
+            new=AsyncMock(return_value=UserIdentity(username="octocat", avatar_url="https://example.com/octocat.png")),
+        )
+        callback_response = second_client.get(
+            f"/oauth/callback?code=github-code&state={query['state'][0]}", follow_redirects=False
+        )
+        replay_response = second_client.get(
+            f"/oauth/callback?code=github-code&state={query['state'][0]}", follow_redirects=False
+        )
+
+    with TestClient(create_app(settings=oauth_settings)) as third_client:
+        completed = third_client.post("/api/auth/device/poll", json={"deviceCode": initiated.json()["deviceCode"]})
+
+    assert start_response.status_code == 302
+    assert callback_response.status_code == 302
+    assert replay_response.status_code == 400
+    assert completed.json()["status"] == "complete"
+    assert completed.json()["user"]["username"] == "octocat"
+    user_from_code.assert_awaited_once()
+
+
 def test_token_validation_requires_a_known_bearer_token(
     client: TestClient, authorization_header: dict[str, str]
 ) -> None:
@@ -148,6 +195,43 @@ def test_submission_is_authenticated_and_idempotent(client: TestClient, authoriz
     assert first.status_code == 200
     assert first.json()["metrics"]["sources"] == ["claude"]
     assert repeated.json()["submissionId"] == first.json()["submissionId"]
+
+
+def test_token_and_device_authorization_persist_between_apps(
+    settings: Settings, authorization_header: dict[str, str]
+) -> None:
+    with TestClient(create_app(settings=settings)) as first_client:
+        initiated = first_client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
+        device_code = initiated.json()["deviceCode"]
+        first_client.app.state.auth_service.approve_device_authorization(
+            device_code, first_client.app.state.auth_service.authenticate_token("tt_test_token")
+        )
+
+    with TestClient(create_app(settings=settings)) as second_client:
+        completed = second_client.post("/api/auth/device/poll", json={"deviceCode": device_code})
+        issued_token = completed.json()["token"]
+
+    with TestClient(create_app(settings=settings)) as third_client:
+        validated = third_client.get("/api/auth/token", headers={"Authorization": f"Bearer {issued_token}"})
+        bootstrap_validated = third_client.get("/api/auth/token", headers=authorization_header)
+
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "complete"
+    assert validated.status_code == 200
+    assert validated.json()["user"]["username"] == "alice"
+    assert bootstrap_validated.status_code == 200
+
+
+def test_submission_idempotency_persists_between_apps(settings: Settings, authorization_header: dict[str, str]) -> None:
+    with TestClient(create_app(settings=settings)) as first_client:
+        first = first_client.post("/api/submit", json=submission_payload(), headers=authorization_header)
+
+    with TestClient(create_app(settings=settings)) as second_client:
+        repeated = second_client.post("/api/submit", json=submission_payload(), headers=authorization_header)
+
+    assert first.status_code == 200
+    assert repeated.status_code == 200
+    assert repeated.json() == first.json()
 
 
 def test_submission_reports_invalid_date_range(client: TestClient, authorization_header: dict[str, str]) -> None:

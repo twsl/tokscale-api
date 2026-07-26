@@ -6,10 +6,10 @@ from secrets import token_urlsafe
 
 from tokscale_api.core.auth_service import AuthService
 from tokscale_api.core.device_authorization_store import DeviceAuthorizationStore
-from tokscale_api.core.oauth_authorization import OAuthAuthorization
 from tokscale_api.core.oauth_authorization_store import OAuthAuthorizationStore
 from tokscale_api.core.oauth_client import OAuthClient
 from tokscale_api.models.exceptions import DeviceCodeError, OAuthError
+from tokscale_api.models.oauth_authorization import OAuthAuthorization
 
 
 class OAuthService:

@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRouter
 
 from tokscale_api.__about__ import __version__
 from tokscale_api.api import authentication_router, oauth_router, submission_router
@@ -8,12 +9,15 @@ from tokscale_api.core import (
     AuthenticationError,
     AuthService,
     DeviceAuthorizationStore,
+    OAuthAuthorizationStore,
     OAuthClient,
     OAuthService,
     Settings,
     SubmissionService,
+    SubmissionStore,
     TokenStore,
 )
+from tokscale_api.core.database import SessionFactory, database_session_factory, init_database
 from tokscale_api.utils import error_response
 
 
@@ -41,30 +45,48 @@ def create_app(
             {"name": "User", "description": "User profile and account management"},
         ],
     )
-    application.state.auth_service = auth_service or _auth_service(application_settings)
+    session_factory = database_session_factory(application_settings.database_url)
+    init_database(session_factory)
+    application.state.database_session_factory = session_factory
+    application.state.auth_service = auth_service or _auth_service(application_settings, session_factory)
     application.state.oauth_service = oauth_service or _oauth_service(
-        application_settings, application.state.auth_service
+        application_settings, application.state.auth_service, session_factory
     )
-    application.state.submission_service = submission_service or SubmissionService()
+    application.state.submission_service = submission_service or SubmissionService(
+        store=SubmissionStore(session_factory)
+    )
     application.include_router(authentication_router)
     application.include_router(oauth_router)
     application.include_router(submission_router)
+    application.include_router(_health_router())
     _register_exception_handlers(application)
     return application
 
 
-def _auth_service(settings: Settings) -> AuthService:
-    token_store = TokenStore()
+def _health_router() -> APIRouter:
+    router = APIRouter(tags=["Health"])
+
+    @router.get("/health", include_in_schema=False)
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    return router
+
+
+def _auth_service(settings: Settings, session_factory: SessionFactory) -> AuthService:
+    token_store = TokenStore(session_factory)
     if settings.bootstrap_token is not None and settings.bootstrap_user is not None:
         token_store.add(settings.bootstrap_token, settings.bootstrap_user)
     return AuthService(
         token_store=token_store,
-        device_authorizations=DeviceAuthorizationStore(),
+        device_authorizations=DeviceAuthorizationStore(session_factory),
         verification_url=settings.verification_url,
     )
 
 
-def _oauth_service(settings: Settings, auth_service: AuthService) -> OAuthService | None:
+def _oauth_service(
+    settings: Settings, auth_service: AuthService, session_factory: SessionFactory
+) -> OAuthService | None:
     if (
         settings.oauth_authorization_url is None
         or settings.oauth_callback_url is None
@@ -77,6 +99,7 @@ def _oauth_service(settings: Settings, auth_service: AuthService) -> OAuthServic
     return OAuthService(
         auth_service=auth_service,
         device_authorizations=auth_service.device_authorizations,
+        authorizations=OAuthAuthorizationStore(session_factory),
         oauth_client=OAuthClient(
             client_id=settings.oauth_client_id,
             client_secret=settings.oauth_client_secret,

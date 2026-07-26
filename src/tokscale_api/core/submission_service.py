@@ -2,22 +2,62 @@ from hashlib import sha256
 
 from pydantic import TypeAdapter
 
+from tokscale_api.core.database import SessionFactory, utc_now
+from tokscale_api.models.db import SubmissionRow
 from tokscale_api.models.exceptions import SubmissionValidationError
 from tokscale_api.models.requests import SourceContribution, TokenBreakdown, TokenContributionData
 from tokscale_api.models.responses import SubmitMetrics, SubmitResponse
 from tokscale_api.models.user_identity import UserIdentity
 
 
-class SubmissionService:
-    def __init__(self) -> None:
+class SubmissionStore:
+    def __init__(self, session_factory: SessionFactory | None = None) -> None:
+        self._session_factory = session_factory
+        self._payload_adapter = TypeAdapter(TokenContributionData)
+        self._response_adapter = TypeAdapter(SubmitResponse)
         self._submissions: dict[str, SubmitResponse] = {}
+
+    def get(self, submission_id: str) -> SubmitResponse | None:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                row = session.get(SubmissionRow, submission_id)
+                if row is None:
+                    return None
+                return self._response_adapter.validate_json(row.response_json)
+        return self._submissions.get(submission_id)
+
+    def add(self, user: UserIdentity, payload: TokenContributionData, response: SubmitResponse) -> None:
+        if response.submission_id is None:
+            return
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                session.merge(
+                    SubmissionRow(
+                        submission_id=response.submission_id,
+                        username=user.username,
+                        payload_json=self._payload_adapter.dump_json(payload, by_alias=True).decode(),
+                        response_json=self._response_adapter.dump_json(response, by_alias=True).decode(),
+                        total_tokens=payload.summary.total_tokens,
+                        total_cost=payload.summary.total_cost,
+                        created_at=utc_now(),
+                    )
+                )
+                session.commit()
+            return
+        self._submissions[response.submission_id] = response
+
+
+class SubmissionService:
+    def __init__(self, store: SubmissionStore | None = None) -> None:
+        self._store = store or SubmissionStore()
         self._payload_adapter = TypeAdapter(TokenContributionData)
 
     def submit(self, user: UserIdentity, payload: TokenContributionData) -> SubmitResponse:
         self._validate_date_ranges(payload)
         submission_id = self._submission_id(user, payload)
-        if submission_id in self._submissions:
-            return self._submissions[submission_id]
+        existing = self._store.get(submission_id)
+        if existing is not None:
+            return existing
 
         response = SubmitResponse(
             submission_id=submission_id,
@@ -32,7 +72,7 @@ class SubmissionService:
             ),
             warnings=self._warnings(payload),
         )
-        self._submissions[submission_id] = response
+        self._store.add(user, payload, response)
         return response
 
     @staticmethod

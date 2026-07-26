@@ -1,6 +1,6 @@
 from secrets import token_urlsafe
 
-from tokscale_api.core.user_identity import UserIdentity
+from tokscale_api.models.user_identity import UserIdentity
 
 
 class TokenStore:

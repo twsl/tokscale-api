@@ -5,12 +5,11 @@ from string import ascii_uppercase
 
 from pydantic import AnyUrl
 
-from tokscale_api.core.authentication_error import AuthenticationError
 from tokscale_api.core.device_authorization import DeviceAuthorization
 from tokscale_api.core.device_authorization_store import DeviceAuthorizationStore
-from tokscale_api.core.device_code_error import DeviceCodeError
 from tokscale_api.core.token_store import TokenStore
 from tokscale_api.core.user_identity import UserIdentity
+from tokscale_api.models.exceptions import AuthenticationError, DeviceCodeError
 from tokscale_api.models.responses import DeviceAuthResponse, DevicePollResponse, TokenValidationResponse, UserInfo
 
 
@@ -43,7 +42,7 @@ class AuthService:
         return DeviceAuthResponse(
             device_code=authorization.device_code,
             user_code=authorization.user_code,
-            verification_url=AnyUrl(self._verification_url),
+            verification_url=AnyUrl(self._verification_url.format(user_code=authorization.user_code)),
             expires_in=self._expires_in,
             interval=self._interval,
         )
@@ -79,6 +78,10 @@ class AuthService:
         if user is None:
             raise AuthenticationError("Invalid or expired token")
         return user
+
+    @property
+    def device_authorizations(self) -> DeviceAuthorizationStore:
+        return self._device_authorizations
 
     @staticmethod
     def _user_code() -> str:

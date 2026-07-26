@@ -1,4 +1,10 @@
+from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlparse
+
 from fastapi.testclient import TestClient
+
+from tokscale_api.app import create_app
+from tokscale_api.core import Settings, UserIdentity
 
 
 def submission_payload(end: str = "2024-01-15") -> dict[str, object]:
@@ -74,6 +80,53 @@ def test_device_authorization_lifecycle(client: TestClient) -> None:
     assert completed.json()["status"] == "complete"
     assert completed.json()["user"]["username"] == "alice"
     assert completed.json()["token"].startswith("tt_")
+
+
+def test_oauth_approves_device_authorization(mocker) -> None:
+    settings = Settings(
+        verification_url="https://tokscale.ai/oauth/authorize?user_code={user_code}",
+        bootstrap_token=None,
+        bootstrap_user=None,
+        oauth_authorization_url="https://github.com/login/oauth/authorize",
+        oauth_avatar_url_field="avatar_url",
+        oauth_callback_url="https://tokscale.ai/oauth/callback",
+        oauth_client_id="github-client-id",
+        oauth_client_secret="github-client-secret",
+        oauth_scopes="read:user user:email",
+        oauth_token_url="https://github.com/login/oauth/access_token",
+        oauth_username_field="login",
+        oauth_userinfo_url="https://api.github.com/user",
+        use_github_oauth=True,
+    )
+    with TestClient(create_app(settings=settings)) as oauth_client:
+        initiated = oauth_client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
+        verification_url = initiated.json()["verificationUrl"]
+
+        start_response = oauth_client.get(verification_url, follow_redirects=False)
+        query = parse_qs(urlparse(start_response.headers["location"]).query)
+        user_from_code = mocker.patch.object(
+            oauth_client.app.state.oauth_service._oauth_client,
+            "user_from_code",
+            new=AsyncMock(return_value=UserIdentity(username="octocat", avatar_url="https://example.com/octocat.png")),
+        )
+        callback_response = oauth_client.get(
+            f"/oauth/callback?code=github-code&state={query['state'][0]}", follow_redirects=False
+        )
+        replay_response = oauth_client.get(
+            f"/oauth/callback?code=github-code&state={query['state'][0]}", follow_redirects=False
+        )
+        completed = oauth_client.post("/api/auth/device/poll", json={"deviceCode": initiated.json()["deviceCode"]})
+
+    assert start_response.status_code == 302
+    assert start_response.headers["location"].startswith("https://github.com/login/oauth/authorize?")
+    assert query["code_challenge_method"] == ["S256"]
+    assert callback_response.status_code == 302
+    assert callback_response.headers["location"].endswith("status=complete")
+    assert replay_response.status_code == 400
+    assert replay_response.json() == {"error": "OAuth authorization is invalid or expired"}
+    assert completed.json()["status"] == "complete"
+    assert completed.json()["user"]["username"] == "octocat"
+    user_from_code.assert_awaited_once()
 
 
 def test_token_validation_requires_a_known_bearer_token(

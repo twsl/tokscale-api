@@ -3,11 +3,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from tokscale_api.__about__ import __version__
-from tokscale_api.api import authentication_router, submission_router
+from tokscale_api.api import authentication_router, oauth_router, submission_router
 from tokscale_api.core import (
     AuthenticationError,
     AuthService,
     DeviceAuthorizationStore,
+    OAuthClient,
+    OAuthService,
     Settings,
     SubmissionService,
     TokenStore,
@@ -18,6 +20,7 @@ from tokscale_api.utils import error_response
 def create_app(
     settings: Settings | None = None,
     auth_service: AuthService | None = None,
+    oauth_service: OAuthService | None = None,
     submission_service: SubmissionService | None = None,
 ) -> FastAPI:
     application_settings = settings or Settings.from_environment()
@@ -39,8 +42,12 @@ def create_app(
         ],
     )
     application.state.auth_service = auth_service or _auth_service(application_settings)
+    application.state.oauth_service = oauth_service or _oauth_service(
+        application_settings, application.state.auth_service
+    )
     application.state.submission_service = submission_service or SubmissionService()
     application.include_router(authentication_router)
+    application.include_router(oauth_router)
     application.include_router(submission_router)
     _register_exception_handlers(application)
     return application
@@ -54,6 +61,33 @@ def _auth_service(settings: Settings) -> AuthService:
         token_store=token_store,
         device_authorizations=DeviceAuthorizationStore(),
         verification_url=settings.verification_url,
+    )
+
+
+def _oauth_service(settings: Settings, auth_service: AuthService) -> OAuthService | None:
+    if (
+        settings.oauth_authorization_url is None
+        or settings.oauth_callback_url is None
+        or settings.oauth_client_id is None
+        or settings.oauth_client_secret is None
+        or settings.oauth_token_url is None
+        or settings.oauth_userinfo_url is None
+    ):
+        return None
+    return OAuthService(
+        auth_service=auth_service,
+        device_authorizations=auth_service.device_authorizations,
+        oauth_client=OAuthClient(
+            client_id=settings.oauth_client_id,
+            client_secret=settings.oauth_client_secret,
+            callback_url=settings.oauth_callback_url,
+            authorization_url=settings.oauth_authorization_url,
+            token_url=settings.oauth_token_url,
+            userinfo_url=settings.oauth_userinfo_url,
+            scopes=settings.oauth_scopes,
+            username_field=settings.oauth_username_field,
+            avatar_url_field=settings.oauth_avatar_url_field,
+        ),
     )
 
 

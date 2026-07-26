@@ -10,3 +10,9 @@ class DeviceAuthorizationStore:
 
     def get(self, device_code: str) -> DeviceAuthorization | None:
         return self._authorizations.get(device_code)
+
+    def get_by_user_code(self, user_code: str) -> DeviceAuthorization | None:
+        return next(
+            (authorization for authorization in self._authorizations.values() if authorization.user_code == user_code),
+            None,
+        )

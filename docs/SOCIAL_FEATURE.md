@@ -93,6 +93,7 @@ Credentials are stored in `~/.config/tokscale/credentials.json`:
 ```
 
 **Security**:
+
 - File permissions set to `0600` (owner read/write only) on Unix systems
 - Tokens are never logged or displayed in plain text (except via `tokscale qr --yes`)
 - Environment variable `TOKSCALE_API_TOKEN` takes precedence over stored credentials
@@ -111,11 +112,13 @@ Each device submitting data has a unique identifier for multi-device tracking:
 ```
 
 **Device ID Resolution**:
+
 1. `TOKSCALE_DEVICE_ID` environment variable (if set)
 2. `~/.config/tokscale/device.json` (if exists)
 3. Auto-generated as `dev_<uuid>` and persisted
 
 **Device Name Resolution**:
+
 1. `TOKSCALE_DEVICE_NAME` environment variable (if set)
 2. Stored device name from `device.json`
 3. Auto-generated as `"CLI on <hostname>"`
@@ -129,6 +132,7 @@ Each device submitting data has a unique identifier for multi-device tracking:
 Initialize device authorization flow.
 
 **Request**:
+
 ```json
 {
   "deviceName": "CLI on MacBook-Pro"
@@ -136,6 +140,7 @@ Initialize device authorization flow.
 ```
 
 **Response**:
+
 ```json
 {
   "deviceCode": "dc_abc123def456",
@@ -157,6 +162,7 @@ Initialize device authorization flow.
 Poll for device authorization completion.
 
 **Request**:
+
 ```json
 {
   "deviceCode": "dc_abc123def456"
@@ -164,6 +170,7 @@ Poll for device authorization completion.
 ```
 
 **Response (pending)**:
+
 ```json
 {
   "status": "pending"
@@ -171,6 +178,7 @@ Poll for device authorization completion.
 ```
 
 **Response (complete)**:
+
 ```json
 {
   "status": "complete",
@@ -183,6 +191,7 @@ Poll for device authorization completion.
 ```
 
 **Response (expired)**:
+
 ```json
 {
   "status": "expired",
@@ -191,6 +200,7 @@ Poll for device authorization completion.
 ```
 
 **Polling Strategy**:
+
 - Poll every `interval` seconds (typically 5s)
 - Maximum attempts: 180 (15 minutes total)
 - Display progress dots (`.`) to user
@@ -205,11 +215,13 @@ Poll for device authorization completion.
 Validate an API token.
 
 **Headers**:
+
 ```
 Authorization: Bearer tt_xyz789abc
 ```
 
 **Response**:
+
 ```json
 {
   "user": {
@@ -230,12 +242,14 @@ Authorization: Bearer tt_xyz789abc
 Submit usage data to the Tokscale platform.
 
 **Headers**:
+
 ```
 Authorization: Bearer tt_xyz789abc
 Content-Type: application/json
 ```
 
 **Request Body**:
+
 ```json
 {
   "meta": {
@@ -256,7 +270,7 @@ Content-Type: application/json
     "totalDays": 30,
     "activeDays": 22,
     "averagePerDay": 681818.18,
-    "maxCostInSingleDay": 12.50,
+    "maxCostInSingleDay": 12.5,
     "clients": ["claude", "cursor"],
     "models": ["claude-3-5-sonnet-20241022", "gpt-4o"]
   },
@@ -276,7 +290,7 @@ Content-Type: application/json
       "date": "2024-01-15",
       "totals": {
         "tokens": 50000,
-        "cost": 1.50,
+        "cost": 1.5,
         "messages": 42
       },
       "intensity": 128,
@@ -317,6 +331,7 @@ Content-Type: application/json
 ```
 
 **Response (success)**:
+
 ```json
 {
   "submissionId": "sub_abc123def456",
@@ -332,6 +347,7 @@ Content-Type: application/json
 ```
 
 **Response (validation warnings)**:
+
 ```json
 {
   "submissionId": "sub_abc123def456",
@@ -341,13 +357,12 @@ Content-Type: application/json
     "totalCost": 45.67,
     "activeDays": 22
   },
-  "warnings": [
-    "Some entries had cost without token attribution"
-  ]
+  "warnings": ["Some entries had cost without token attribution"]
 }
 ```
 
 **Response (error)**:
+
 ```json
 {
   "error": "Submission validation failed",
@@ -515,19 +530,19 @@ tokscale autosubmit run
 
 ### Authentication Errors
 
-| Error | Cause | Resolution |
-|-------|-------|------------|
-| `Not logged in` | No token in env or stored credentials | Run `tokscale login` or set `TOKSCALE_API_TOKEN` |
-| `Invalid API token` | Token expired or revoked | Re-login to obtain new token |
-| `API token validation failed` | Network error or server issue | Check network connectivity |
+| Error                         | Cause                                 | Resolution                                       |
+| ----------------------------- | ------------------------------------- | ------------------------------------------------ |
+| `Not logged in`               | No token in env or stored credentials | Run `tokscale login` or set `TOKSCALE_API_TOKEN` |
+| `Invalid API token`           | Token expired or revoked              | Re-login to obtain new token                     |
+| `API token validation failed` | Network error or server issue         | Check network connectivity                       |
 
 ### Submission Errors
 
-| Error | Cause | Resolution |
-|-------|-------|------------|
-| `Submission validation failed` | Invalid data in payload | Check `details` array for specific issues |
-| `Cost submitted without tokens` | Token attribution missing | Verify session data includes token counts |
-| `Date range is invalid` | End date before start date | Check date filter arguments |
+| Error                           | Cause                      | Resolution                                |
+| ------------------------------- | -------------------------- | ----------------------------------------- |
+| `Submission validation failed`  | Invalid data in payload    | Check `details` array for specific issues |
+| `Cost submitted without tokens` | Token attribution missing  | Verify session data includes token counts |
+| `Date range is invalid`         | End date before start date | Check date filter arguments               |
 
 ### Network Errors
 
@@ -571,29 +586,74 @@ Continue? [y/N]
 
 ## Environment Variables
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `TOKSCALE_API_TOKEN` | API token for authentication | None |
-| `TOKSCALE_API_URL` | API base URL override | `https://tokscale.ai` |
-| `TOKSCALE_DEVICE_ID` | Device identifier override | Auto-generated |
-| `TOKSCALE_DEVICE_NAME` | Device name override | `"CLI on <hostname>"` |
+| Variable               | Description                  | Default               |
+| ---------------------- | ---------------------------- | --------------------- |
+| `TOKSCALE_API_TOKEN`   | API token for authentication | None                  |
+| `TOKSCALE_API_URL`     | API base URL override        | `https://tokscale.ai` |
+| `TOKSCALE_DEVICE_ID`   | Device identifier override   | Auto-generated        |
+| `TOKSCALE_DEVICE_NAME` | Device name override         | `"CLI on <hostname>"` |
+
+### OAuth
+
+Tokscale supports any OAuth server with an authorization endpoint, token endpoint, and user-info endpoint. Configure a generic
+provider with:
+
+```bash
+export TOKSCALE_API_URL="https://api.example.com"
+export OAUTH_CLIENT_ID="your-client-id"
+export OAUTH_CLIENT_SECRET="your-client-secret"
+export OAUTH_AUTHORIZATION_URL="https://issuer.example/authorize"
+export OAUTH_TOKEN_URL="https://issuer.example/token"
+export OAUTH_USERINFO_URL="https://issuer.example/userinfo"
+```
+
+The default requested scopes are `openid profile email`. Override them with `OAUTH_SCOPES` when needed. User-info fields default to
+`sub` for the username and `picture` for the avatar URL; override them with `OAUTH_USERNAME_FIELD` and `OAUTH_AVATAR_URL_FIELD`.
+
+Register this callback URL with the provider:
+
+```
+https://api.example.com/oauth/callback
+```
+
+### GitHub OAuth
+
+Set `use_github_oauth=true` to use GitHub's authorization, token, and user-info URLs automatically. Only the generic client
+credentials are required:
+
+```bash
+export TOKSCALE_API_URL="https://api.example.com"
+export use_github_oauth=true
+export OAUTH_CLIENT_ID="your-github-oauth-client-id"
+export OAUTH_CLIENT_SECRET="your-github-oauth-client-secret"
+```
+
+Register `https://api.example.com/oauth/callback` as the GitHub OAuth App callback URL.
+
+When OAuth is configured, `POST /api/auth/device` returns a verification URL containing the short-lived user code. The browser route
+creates an authorization-code flow with PKCE and an opaque, one-time CSRF state value. The callback exchanges the provider code,
+fetches the provider profile, and authorizes the pending device. The CLI receives its `tt_` token only from a subsequent
+`POST /api/auth/device/poll` response.
+
+OAuth state and device authorizations are process-local in this initial implementation. Run a single API process; use a shared
+persistent store before deploying multiple workers or relying on authorization state across restarts.
 
 ---
 
 ## CLI Commands Reference
 
-| Command | Description | API Endpoint |
-|---------|-------------|--------------|
-| `tokscale login` | Authenticate via device flow | `POST /api/auth/device`<br>`POST /api/auth/device/poll` |
-| `tokscale login --token <token>` | Authenticate with existing token | `GET /api/auth/token` |
-| `tokscale logout` | Remove stored credentials | N/A (local operation) |
-| `tokscale whoami` | Show current user | N/A (local operation) |
-| `tokscale qr` | Display token as QR code | N/A (local operation) |
-| `tokscale submit` | Submit usage data | `POST /api/submit` |
-| `tokscale submit --dry-run` | Preview submission without sending | N/A (local operation) |
-| `tokscale autosubmit enable` | Enable periodic submissions | `POST /api/submit` (scheduled) |
-| `tokscale autosubmit status` | Show autosubmit configuration | N/A (local operation) |
-| `tokscale autosubmit disable` | Disable periodic submissions | N/A (local operation) |
+| Command                          | Description                        | API Endpoint                                            |
+| -------------------------------- | ---------------------------------- | ------------------------------------------------------- |
+| `tokscale login`                 | Authenticate via device flow       | `POST /api/auth/device`<br>`POST /api/auth/device/poll` |
+| `tokscale login --token <token>` | Authenticate with existing token   | `GET /api/auth/token`                                   |
+| `tokscale logout`                | Remove stored credentials          | N/A (local operation)                                   |
+| `tokscale whoami`                | Show current user                  | N/A (local operation)                                   |
+| `tokscale qr`                    | Display token as QR code           | N/A (local operation)                                   |
+| `tokscale submit`                | Submit usage data                  | `POST /api/submit`                                      |
+| `tokscale submit --dry-run`      | Preview submission without sending | N/A (local operation)                                   |
+| `tokscale autosubmit enable`     | Enable periodic submissions        | `POST /api/submit` (scheduled)                          |
+| `tokscale autosubmit status`     | Show autosubmit configuration      | N/A (local operation)                                   |
+| `tokscale autosubmit disable`    | Disable periodic submissions       | N/A (local operation)                                   |
 
 ---
 
@@ -606,6 +666,7 @@ The complete OpenAPI 3.1 specification is available at:
 - **Version**: 1.0.0
 
 The specification includes:
+
 - All endpoint definitions
 - Request/response schemas
 - Authentication schemes
@@ -616,14 +677,14 @@ The specification includes:
 
 ## Implementation References
 
-| Component | File | Key Functions |
-|-----------|------|---------------|
-| Authentication | `crates/tokscale-cli/src/auth.rs` | `login()`, `login_with_token()`, `resolve_api_token()` |
-| Device Management | `crates/tokscale-cli/src/device.rs` | `resolve_submit_device()` |
-| Submission | `crates/tokscale-cli/src/main.rs` | `run_submit_command()`, `to_ts_token_contribution_data()` |
-| Autosubmit | `crates/tokscale-cli/src/commands/autosubmit.rs` | `enable()`, `disable()`, `status()` |
-| Data Collection | `crates/tokscale-core/src/lib.rs` | `generate_graph()` |
-| Token Storage | `crates/tokscale-cli/src/auth.rs` | `save_credentials()`, `load_credentials()` |
+| Component         | File                                             | Key Functions                                             |
+| ----------------- | ------------------------------------------------ | --------------------------------------------------------- |
+| Authentication    | `crates/tokscale-cli/src/auth.rs`                | `login()`, `login_with_token()`, `resolve_api_token()`    |
+| Device Management | `crates/tokscale-cli/src/device.rs`              | `resolve_submit_device()`                                 |
+| Submission        | `crates/tokscale-cli/src/main.rs`                | `run_submit_command()`, `to_ts_token_contribution_data()` |
+| Autosubmit        | `crates/tokscale-cli/src/commands/autosubmit.rs` | `enable()`, `disable()`, `status()`                       |
+| Data Collection   | `crates/tokscale-core/src/lib.rs`                | `generate_graph()`                                        |
+| Token Storage     | `crates/tokscale-cli/src/auth.rs`                | `save_credentials()`, `load_credentials()`                |
 
 ---
 

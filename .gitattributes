@@ -1,10 +1,20 @@
 # Set the default behavior, in case people don't have core.autocrlf set.
-* text=auto
+* text=auto eol=lf
 
 # Explicitly declare text files you want to always be normalized and converted
 # to native line endings on checkout.
 *.c text
 *.h text
 
-# Declare files that will always have CRLF line endings on checkout.
+# Shell scripts must use LF
+*.sh text eol=lf
+
+# Python files must use LF
 *.py text eol=lf
+
+# JSON files must use LF
+*.json text eol=lf
+
+# YAML files must use LF
+*.yaml text eol=lf
+*.yml text eol=lf

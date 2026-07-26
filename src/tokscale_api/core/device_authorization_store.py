@@ -1,4 +1,4 @@
-from tokscale_api.core.device_authorization import DeviceAuthorization
+from tokscale_api.models.device_authorization import DeviceAuthorization
 
 
 class DeviceAuthorizationStore:

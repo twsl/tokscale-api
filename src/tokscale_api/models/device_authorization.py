@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from tokscale_api.core.user_identity import UserIdentity
+from tokscale_api.models.user_identity import UserIdentity
 
 
 @dataclass

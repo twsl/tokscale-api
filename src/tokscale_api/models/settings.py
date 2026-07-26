@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 import os
 
-from tokscale_api.core.user_identity import UserIdentity
+from tokscale_api.models.user_identity import UserIdentity
 
 
 @dataclass(frozen=True)

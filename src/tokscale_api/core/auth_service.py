@@ -5,12 +5,12 @@ from string import ascii_uppercase
 
 from pydantic import AnyUrl
 
-from tokscale_api.core.device_authorization import DeviceAuthorization
 from tokscale_api.core.device_authorization_store import DeviceAuthorizationStore
 from tokscale_api.core.token_store import TokenStore
-from tokscale_api.core.user_identity import UserIdentity
+from tokscale_api.models.device_authorization import DeviceAuthorization
 from tokscale_api.models.exceptions import AuthenticationError, DeviceCodeError
 from tokscale_api.models.responses import DeviceAuthResponse, DevicePollResponse, TokenValidationResponse, UserInfo
+from tokscale_api.models.user_identity import UserIdentity
 
 
 class AuthService:

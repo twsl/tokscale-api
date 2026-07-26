@@ -2,8 +2,8 @@ from collections.abc import Mapping
 
 import httpx
 
-from tokscale_api.core.user_identity import UserIdentity
 from tokscale_api.models.exceptions import OAuthError
+from tokscale_api.models.user_identity import UserIdentity
 
 
 class OAuthClient:

@@ -2,10 +2,10 @@ from hashlib import sha256
 
 from pydantic import TypeAdapter
 
-from tokscale_api.core.user_identity import UserIdentity
 from tokscale_api.models.exceptions import SubmissionValidationError
 from tokscale_api.models.requests import SourceContribution, TokenBreakdown, TokenContributionData
 from tokscale_api.models.responses import SubmitMetrics, SubmitResponse
+from tokscale_api.models.user_identity import UserIdentity
 
 
 class SubmissionService:

@@ -1,6 +1,9 @@
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 
 from pydantic import TypeAdapter
+from sqlalchemy import func, select
 
 from tokscale_api.core.database import SessionFactory, utc_now
 from tokscale_api.models.db import SubmissionRow
@@ -8,6 +11,16 @@ from tokscale_api.models.exceptions import SubmissionValidationError
 from tokscale_api.models.requests import SourceContribution, TokenBreakdown, TokenContributionData
 from tokscale_api.models.responses import SubmitMetrics, SubmitResponse
 from tokscale_api.models.user_identity import UserIdentity
+
+
+@dataclass(frozen=True)
+class UserAggregate:
+    username: str
+    total_tokens: int
+    total_cost: float
+    submission_count: int
+    first_submission_at: datetime | None
+    last_submission_at: datetime | None
 
 
 class SubmissionStore:
@@ -45,6 +58,113 @@ class SubmissionStore:
                 session.commit()
             return
         self._submissions[response.submission_id] = response
+
+    def get_all_usernames(self) -> list[str]:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                stmt = select(SubmissionRow.username).distinct().order_by(SubmissionRow.username)
+                result = session.execute(stmt)
+                return [row[0] for row in result.fetchall()]
+        return sorted({resp.username for resp in self._submissions.values() if resp.username})
+
+    def get_user_submissions(self, username: str) -> list[SubmitResponse]:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                stmt = (
+                    select(SubmissionRow)
+                    .where(SubmissionRow.username == username)
+                    .order_by(SubmissionRow.created_at.desc())
+                )
+                rows = session.execute(stmt).scalars().all()
+                return [self._response_adapter.validate_json(row.response_json) for row in rows]
+        return [resp for resp in self._submissions.values() if resp.username == username]
+
+    def get_user_payloads(self, username: str) -> list[TokenContributionData]:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                stmt = (
+                    select(SubmissionRow)
+                    .where(SubmissionRow.username == username)
+                    .order_by(SubmissionRow.created_at.desc())
+                )
+                rows = session.execute(stmt).scalars().all()
+                return [self._payload_adapter.validate_json(row.payload_json) for row in rows]
+        return []
+
+    def get_all_payloads(self) -> list[TokenContributionData]:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                stmt = select(SubmissionRow).order_by(SubmissionRow.created_at.desc())
+                rows = session.execute(stmt).scalars().all()
+                return [self._payload_adapter.validate_json(row.payload_json) for row in rows]
+        return []
+
+    def get_leaderboard_data(
+        self, period_start: date | None = None, period_end: date | None = None, sort_by: str = "tokens"
+    ) -> list[UserAggregate]:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                stmt = select(
+                    SubmissionRow.username,
+                    func.sum(SubmissionRow.total_tokens).label("total_tokens"),
+                    func.sum(SubmissionRow.total_cost).label("total_cost"),
+                    func.count(SubmissionRow.submission_id).label("submission_count"),
+                    func.min(SubmissionRow.created_at).label("first_submission_at"),
+                    func.max(SubmissionRow.created_at).label("last_submission_at"),
+                ).group_by(SubmissionRow.username)
+                if period_start is not None:
+                    stmt = stmt.where(SubmissionRow.created_at >= datetime.combine(period_start, datetime.min.time()))
+                if period_end is not None:
+                    stmt = stmt.where(SubmissionRow.created_at <= datetime.combine(period_end, datetime.max.time()))
+                order_col = SubmissionRow.total_cost if sort_by == "cost" else SubmissionRow.total_tokens
+                stmt = stmt.order_by(func.sum(order_col).desc())
+                result = session.execute(stmt)
+                return [
+                    UserAggregate(
+                        username=row.username,
+                        total_tokens=row.total_tokens or 0,
+                        total_cost=row.total_cost or 0.0,
+                        submission_count=row.submission_count,
+                        first_submission_at=row.first_submission_at,
+                        last_submission_at=row.last_submission_at,
+                    )
+                    for row in result.fetchall()
+                ]
+        return []
+
+    def get_user_aggregate(
+        self, username: str, period_start: date | None = None, period_end: date | None = None
+    ) -> UserAggregate | None:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                stmt = (
+                    select(
+                        SubmissionRow.username,
+                        func.sum(SubmissionRow.total_tokens).label("total_tokens"),
+                        func.sum(SubmissionRow.total_cost).label("total_cost"),
+                        func.count(SubmissionRow.submission_id).label("submission_count"),
+                        func.min(SubmissionRow.created_at).label("first_submission_at"),
+                        func.max(SubmissionRow.created_at).label("last_submission_at"),
+                    )
+                    .where(SubmissionRow.username == username)
+                    .group_by(SubmissionRow.username)
+                )
+                if period_start is not None:
+                    stmt = stmt.where(SubmissionRow.created_at >= datetime.combine(period_start, datetime.min.time()))
+                if period_end is not None:
+                    stmt = stmt.where(SubmissionRow.created_at <= datetime.combine(period_end, datetime.max.time()))
+                row = session.execute(stmt).fetchone()
+                if row is None:
+                    return None
+                return UserAggregate(
+                    username=row.username,
+                    total_tokens=row.total_tokens or 0,
+                    total_cost=row.total_cost or 0.0,
+                    submission_count=row.submission_count,
+                    first_submission_at=row.first_submission_at,
+                    last_submission_at=row.last_submission_at,
+                )
+        return None
 
 
 class SubmissionService:

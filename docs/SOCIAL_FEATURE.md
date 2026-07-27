@@ -618,12 +618,12 @@ https://api.example.com/oauth/callback
 
 ### GitHub OAuth
 
-Set `use_github_oauth=true` to use GitHub's authorization, token, and user-info URLs automatically. Only the generic client
+Set `USE_GITHUB_OAUTH=true` to use GitHub's authorization, token, and user-info URLs automatically. Only the generic client
 credentials are required:
 
 ```bash
 export TOKSCALE_API_URL="https://api.example.com"
-export use_github_oauth=true
+export USE_GITHUB_OAUTH=true
 export OAUTH_CLIENT_ID="your-github-oauth-client-id"
 export OAUTH_CLIENT_SECRET="your-github-oauth-client-secret"
 ```

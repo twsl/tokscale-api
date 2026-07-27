@@ -1,5 +1,7 @@
 from secrets import token_urlsafe
 
+from sqlalchemy import select
+
 from tokscale_api.core.database import SessionFactory
 from tokscale_api.models.db import ApiTokenRow
 from tokscale_api.models.user_identity import UserIdentity
@@ -39,3 +41,16 @@ class TokenStore:
                     return None
                 return UserIdentity(username=row.username, avatar_url=row.avatar_url)
         return self._tokens.get(token)
+
+    def get_by_username(self, username: str) -> UserIdentity | None:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                stmt = select(ApiTokenRow).where(ApiTokenRow.username == username).limit(1)
+                row = session.execute(stmt).scalar_one_or_none()
+                if row is None:
+                    return None
+                return UserIdentity(username=row.username, avatar_url=row.avatar_url)
+        for user in self._tokens.values():
+            if user.username == username:
+                return user
+        return None

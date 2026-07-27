@@ -1,10 +1,24 @@
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
+import pytest
 
 from tokscale_api.app import create_app
 from tokscale_api.core import Settings, UserIdentity
+
+
+def test_create_app_requires_oauth_by_default() -> None:
+    settings = Settings(
+        verification_url="https://tokscale.ai/device",
+        bootstrap_token=None,
+        bootstrap_user=None,
+        database_url="sqlite:///:memory:",
+    )
+
+    with pytest.raises(RuntimeError, match="OAuth is required"):
+        create_app(settings=settings)
 
 
 def submission_payload(end: str = "2024-01-15") -> dict[str, object]:
@@ -119,14 +133,63 @@ def test_oauth_approves_device_authorization(mocker) -> None:
 
     assert start_response.status_code == 302
     assert start_response.headers["location"].startswith("https://github.com/login/oauth/authorize?")
+    assert query["response_type"] == ["code"]
     assert query["code_challenge_method"] == ["S256"]
     assert callback_response.status_code == 302
-    assert callback_response.headers["location"].endswith("status=complete")
+    assert callback_response.headers["location"] == "/leaderboard"
     assert replay_response.status_code == 400
     assert replay_response.json() == {"error": "OAuth authorization is invalid or expired"}
     assert completed.json()["status"] == "complete"
     assert completed.json()["user"]["username"] == "octocat"
     user_from_code.assert_awaited_once()
+
+
+def test_oauth_direct_login(mocker, settings: Settings) -> None:
+    oauth_settings = Settings(
+        verification_url="https://tokscale.ai/oauth/authorize?user_code={user_code}",
+        bootstrap_token=None,
+        bootstrap_user=None,
+        database_url=settings.database_url,
+        oauth_authorization_url="https://github.com/login/oauth/authorize",
+        oauth_avatar_url_field="avatar_url",
+        oauth_callback_url="https://tokscale.ai/oauth/callback",
+        oauth_client_id="github-client-id",
+        oauth_client_secret="github-client-secret",
+        oauth_scopes="read:user user:email",
+        oauth_token_url="https://github.com/login/oauth/access_token",
+        oauth_username_field="login",
+        oauth_userinfo_url="https://api.github.com/user",
+        use_github_oauth=True,
+    )
+    with TestClient(create_app(settings=oauth_settings)) as client:
+        # Start direct OAuth login (no device code)
+        start_response = client.get("/oauth/login", follow_redirects=False)
+        query = parse_qs(urlparse(start_response.headers["location"]).query)
+
+        user_from_code = mocker.patch.object(
+            client.app.state.oauth_service._oauth_client,
+            "user_from_code",
+            new=AsyncMock(return_value=UserIdentity(username="octocat", avatar_url="https://example.com/octocat.png")),
+        )
+
+        # Complete OAuth callback
+        callback_response = client.get(
+            f"/oauth/callback?code=github-code&state={query['state'][0]}", follow_redirects=False
+        )
+
+        # Verify token was set in cookie
+        assert start_response.status_code == 302
+        assert start_response.headers["location"].startswith("https://github.com/login/oauth/authorize?")
+        assert callback_response.status_code == 302
+        assert callback_response.headers["location"] == "/leaderboard"
+        assert "auth_token" in callback_response.cookies
+
+        # Verify token is valid
+        token = callback_response.cookies["auth_token"]
+        validated = client.get("/api/auth/token", headers={"Authorization": f"Bearer {token}"})
+        assert validated.status_code == 200
+        assert validated.json()["user"]["username"] == "octocat"
+        user_from_code.assert_awaited_once()
 
 
 def test_oauth_authorization_persists_between_apps(mocker, settings: Settings) -> None:
@@ -246,10 +309,159 @@ def test_openapi_exposes_the_specified_contract(client: TestClient) -> None:
     schema = client.app.openapi()
 
     assert schema["openapi"] == "3.1.0"
-    assert set(schema["paths"]) == {"/api/auth/device", "/api/auth/device/poll", "/api/auth/token", "/api/submit"}
+    expected_paths = {
+        "/api/auth/device",
+        "/api/auth/device/poll",
+        "/api/auth/token",
+        "/api/submit",
+    }
+    assert set(schema["paths"]) == expected_paths
     assert schema["paths"]["/api/auth/device"]["post"]["operationId"] == "initiateDeviceAuth"
     assert schema["paths"]["/api/auth/device/poll"]["post"]["operationId"] == "pollDeviceAuth"
     assert schema["paths"]["/api/auth/token"]["get"]["operationId"] == "validateToken"
     assert schema["paths"]["/api/submit"]["post"]["operationId"] == "submitUsage"
     assert schema["paths"]["/api/auth/token"]["get"]["security"] == [{"bearerAuth": []}]
     assert schema["components"]["schemas"]["DeviceAuthRequest"]["properties"]["deviceName"]["maxLength"] == 120
+
+
+def test_submission_with_device_info(client: TestClient, authorization_header: dict[str, str]) -> None:
+    """Test submission with device information."""
+    payload = {
+        **submission_payload(),
+        "device": {"id": "device-123", "name": "Test Device"},
+    }
+    response = client.post("/api/submit", json=payload, headers=authorization_header)
+    assert response.status_code == 200
+    assert response.json()["metrics"]["sources"] == ["claude"]
+
+
+def test_submission_with_multiple_contributions(client: TestClient, authorization_header: dict[str, str]) -> None:
+    """Test submission with multiple daily contributions."""
+    payload = {
+        **submission_payload(),
+        "contributions": [
+            {
+                "date": "2024-01-14",
+                "totals": {"tokens": 25000, "cost": 0.75, "messages": 21},
+                "intensity": 64,
+                "tokenBreakdown": {
+                    "input": 15000,
+                    "output": 10000,
+                    "cacheRead": 0,
+                    "cacheWrite": 0,
+                    "reasoning": 0,
+                },
+                "clients": [
+                    {
+                        "client": "claude",
+                        "modelId": "claude-3-5-sonnet-20241022",
+                        "tokens": {
+                            "input": 15000,
+                            "output": 10000,
+                            "cacheRead": 0,
+                            "cacheWrite": 0,
+                            "reasoning": 0,
+                        },
+                        "cost": 0.75,
+                        "messages": 21,
+                    }
+                ],
+            },
+            {
+                "date": "2024-01-15",
+                "totals": {"tokens": 50000, "cost": 1.5, "messages": 42},
+                "intensity": 128,
+                "tokenBreakdown": {
+                    "input": 30000,
+                    "output": 20000,
+                    "cacheRead": 0,
+                    "cacheWrite": 0,
+                    "reasoning": 0,
+                },
+                "clients": [
+                    {
+                        "client": "claude",
+                        "modelId": "claude-3-5-sonnet-20241022",
+                        "tokens": {
+                            "input": 30000,
+                            "output": 20000,
+                            "cacheRead": 0,
+                            "cacheWrite": 0,
+                            "reasoning": 0,
+                        },
+                        "cost": 1.5,
+                        "messages": 42,
+                    }
+                ],
+            },
+        ],
+    }
+    response = client.post("/api/submit", json=payload, headers=authorization_header)
+    assert response.status_code == 200
+    assert response.json()["metrics"]["sources"] == ["claude"]
+
+
+def test_token_validation_returns_user_info(client: TestClient, authorization_header: dict[str, str]) -> None:
+    """Test that token validation returns user information."""
+    response = client.get("/api/auth/token", headers=authorization_header)
+    assert response.status_code == 200
+    data = response.json()
+    assert "user" in data
+    assert data["user"]["username"] == "alice"
+
+
+def test_device_authorization_rejects_unknown_device_code(client: TestClient) -> None:
+    """Test that polling an unknown device code fails."""
+    response = client.post("/api/auth/device/poll", json={"deviceCode": "dc_does-not-exist"})
+    assert response.status_code == 400
+    assert response.json()["error"] == "Invalid or expired device code"
+
+
+def test_submission_requires_valid_token(client: TestClient) -> None:
+    """Test that submission requires a valid token."""
+    response = client.post("/api/submit", json=submission_payload(), headers={"Authorization": "Bearer invalid_token"})
+    assert response.status_code == 401
+    assert response.json()["error"] == "Invalid or expired token"
+
+
+def test_device_authorization_with_custom_device_name(client: TestClient) -> None:
+    """Test device authorization with custom device name."""
+    response = client.post("/api/auth/device", json={"deviceName": "My Custom Device"})
+    assert response.status_code == 200
+    data = response.json()
+    assert "deviceCode" in data
+    assert "userCode" in data
+    assert "verificationUrl" in data
+    assert data["expiresIn"] == 1800
+    assert data["interval"] == 5
+
+
+def test_device_authorization_expires_after_ttl(client: TestClient) -> None:
+    """Test that polling a device code past its expiry returns 'expired', as the CLI expects."""
+    initiated = client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
+    device_code = initiated.json()["deviceCode"]
+
+    store = client.app.state.auth_service.device_authorizations
+    authorization = store.get(device_code)
+    authorization.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    store.add(authorization)
+
+    response = client.post("/api/auth/device/poll", json={"deviceCode": device_code})
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "expired", "error": "Device code expired"}
+
+
+def test_device_authorization_poll_returns_same_token_on_repeated_polls(client: TestClient) -> None:
+    """Test that repeated polls (as the CLI does while waiting) don't reissue a new token each time."""
+    initiated = client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
+    device_code = initiated.json()["deviceCode"]
+    client.app.state.auth_service.approve_device_authorization(
+        device_code, client.app.state.auth_service.authenticate_token("tt_test_token")
+    )
+
+    first = client.post("/api/auth/device/poll", json={"deviceCode": device_code})
+    second = client.post("/api/auth/device/poll", json={"deviceCode": device_code})
+
+    assert first.json()["token"].startswith("tt_")
+    assert first.json()["token"] == second.json()["token"]

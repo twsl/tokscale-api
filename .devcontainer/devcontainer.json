@@ -92,7 +92,11 @@
                 "git.addAICoAuthor": "off",
                 "files.eol": "\n",
                 "code-eol.highlightNonDefault": true,
-                "code-eol.highlightExtraWhitespace": true
+                "code-eol.highlightExtraWhitespace": true,
+                "colorize.languages": [
+                    "python",
+                    "css"
+                ]
             },
             // Add the IDs of extensions you want installed when the container is created.
             "extensions": [
@@ -124,7 +128,8 @@
                 "docker.docker",
                 "uctakeoff.vscode-counter",
                 "redhat.vscode-yaml",
-                "sebastienfi.dead-code-finder"
+                "sebastienfi.dead-code-finder",
+                "kamikillerto.vscode-colorize"
             ]
         }
     },

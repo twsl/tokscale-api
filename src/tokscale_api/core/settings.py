@@ -6,28 +6,33 @@ from tokscale_api.models.user_identity import UserIdentity
 
 @dataclass(frozen=True)
 class Settings:
-    verification_url: str
-    bootstrap_token: str | None
-    bootstrap_user: UserIdentity | None
+    base_url: str = "https://tokscale.ai"
+    favicon_url: str = "https://tokscale.ai/favicon.ico"
+    verification_url: str = "https://tokscale.ai/device"
+    bootstrap_token: str | None = None
+    bootstrap_user: UserIdentity | None = None
     database_url: str = "sqlite:///tokscale-api.db"
     oauth_authorization_url: str | None = None
     oauth_avatar_url_field: str = "picture"
     oauth_callback_url: str | None = None
     oauth_client_id: str | None = None
     oauth_client_secret: str | None = None
+    oauth_provider_name: str = "OAuth"
     oauth_scopes: str = "openid profile email"
     oauth_token_url: str | None = None
     oauth_username_field: str = "sub"
     oauth_userinfo_url: str | None = None
+    require_oauth: bool = True
     use_github_oauth: bool = False
 
     @classmethod
     def from_environment(cls) -> "Settings":
         base_url = os.getenv("TOKSCALE_API_URL", "https://tokscale.ai").rstrip("/")
+        favicon_url = os.getenv("TOKSCALE_FAVICON_URL", f"{base_url}/favicon.ico")
         bootstrap_token = os.getenv("TOKSCALE_BOOTSTRAP_TOKEN")
         bootstrap_username = os.getenv("TOKSCALE_BOOTSTRAP_USERNAME")
         bootstrap_avatar_url = os.getenv("TOKSCALE_BOOTSTRAP_AVATAR_URL")
-        use_github_oauth = _environment_bool("use_github_oauth", "USE_GITHUB_OAUTH")
+        use_github_oauth = _environment_bool("USE_GITHUB_OAUTH")
         oauth_client_id = os.getenv("OAUTH_CLIENT_ID")
         oauth_client_secret = os.getenv("OAUTH_CLIENT_SECRET")
         oauth_authorization_url = os.getenv("OAUTH_AUTHORIZATION_URL")
@@ -39,7 +44,7 @@ class Settings:
         if (oauth_client_id is None) != (oauth_client_secret is None):
             raise ValueError("OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET must be configured together")
         if use_github_oauth and oauth_client_id is None:
-            raise ValueError("use_github_oauth requires OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET")
+            raise ValueError("USE_GITHUB_OAUTH requires OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET")
         if oauth_client_id is not None and not use_github_oauth:
             missing = [
                 name
@@ -58,7 +63,26 @@ class Settings:
             if bootstrap_username is not None
             else None
         )
+        require_oauth_value = os.getenv("REQUIRE_OAUTH", "true")
+        if require_oauth_value.lower() not in {"true", "false"}:
+            raise ValueError("REQUIRE_OAUTH must be true or false")
+        require_oauth = require_oauth_value.lower() == "true"
+        oauth_provider_name = os.getenv("OAUTH_PROVIDER_NAME", "OAuth")
+        oauth_scopes = os.getenv("OAUTH_SCOPES", "openid profile email")
+        oauth_username_field = os.getenv("OAUTH_USERNAME_FIELD", "sub")
+        oauth_avatar_url_field = os.getenv("OAUTH_AVATAR_URL_FIELD", "picture")
+        if use_github_oauth:
+            oauth_authorization_url = "https://github.com/login/oauth/authorize"
+            oauth_avatar_url_field = "avatar_url"
+            oauth_provider_name = os.getenv("OAUTH_PROVIDER_NAME", "GitHub")
+            oauth_scopes = "read:user user:email"
+            oauth_token_url = "https://github.com/login/oauth/access_token"  # noqa: S105
+            oauth_username_field = "login"
+            oauth_userinfo_url = "https://api.github.com/user"
+
         return cls(
+            base_url=base_url,
+            favicon_url=favicon_url,
             verification_url=(
                 f"{base_url}/oauth/authorize?user_code={{user_code}}"
                 if oauth_client_id is not None
@@ -67,21 +91,17 @@ class Settings:
             bootstrap_token=bootstrap_token,
             bootstrap_user=bootstrap_user,
             database_url=os.getenv("TOKSCALE_DATABASE_URL", "sqlite:///tokscale-api.db"),
-            oauth_authorization_url=(
-                "https://github.com/login/oauth/authorize" if use_github_oauth else oauth_authorization_url
-            ),
-            oauth_avatar_url_field=(
-                "avatar_url" if use_github_oauth else os.getenv("OAUTH_AVATAR_URL_FIELD", "picture")
-            ),
+            oauth_authorization_url=oauth_authorization_url,
+            oauth_avatar_url_field=oauth_avatar_url_field,
             oauth_callback_url=f"{base_url}/oauth/callback" if oauth_client_id is not None else None,
             oauth_client_id=oauth_client_id,
             oauth_client_secret=oauth_client_secret,
-            oauth_scopes=(
-                "read:user user:email" if use_github_oauth else os.getenv("OAUTH_SCOPES", "openid profile email")
-            ),
-            oauth_token_url=("https://github.com/login/oauth/access_token" if use_github_oauth else oauth_token_url),
-            oauth_username_field=("login" if use_github_oauth else os.getenv("OAUTH_USERNAME_FIELD", "sub")),
-            oauth_userinfo_url=("https://api.github.com/user" if use_github_oauth else oauth_userinfo_url),
+            oauth_provider_name=oauth_provider_name,
+            oauth_scopes=oauth_scopes,
+            oauth_token_url=oauth_token_url,
+            oauth_username_field=oauth_username_field,
+            oauth_userinfo_url=oauth_userinfo_url,
+            require_oauth=require_oauth,
             use_github_oauth=use_github_oauth,
         )
 

@@ -11,3 +11,14 @@ def test_device_auth_request_uses_spec_field_name_and_limit() -> None:
 
     with pytest.raises(ValidationError):
         TypeAdapter(DeviceAuthRequest).validate_python({"deviceName": "x" * 121})
+
+
+def test_device_auth_request_accepts_device_name_at_max_length() -> None:
+    request = TypeAdapter(DeviceAuthRequest).validate_python({"deviceName": "x" * 120})
+
+    assert len(request.device_name) == 120
+
+
+def test_device_auth_request_requires_device_name() -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(DeviceAuthRequest).validate_python({})

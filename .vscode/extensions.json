@@ -27,6 +27,7 @@
         "ms-azuretools.vscode-docker",
         "uctakeoff.vscode-counter",
         "redhat.vscode-yaml",
-        "sebastienfi.dead-code-finder"
+        "sebastienfi.dead-code-finder",
+        "kamikillerto.vscode-colorize"
     ]
 }

@@ -34,6 +34,7 @@ class OAuthClient:
             "GET",
             self._authorization_url,
             params={
+                "response_type": "code",
                 "client_id": self._client_id,
                 "redirect_uri": self._callback_url,
                 "scope": self._scopes,
@@ -50,6 +51,7 @@ class OAuthClient:
                 token_response = await client.post(
                     self._token_url,
                     data={
+                        "grant_type": "authorization_code",
                         "client_id": self._client_id,
                         "client_secret": self._client_secret,
                         "code": code,

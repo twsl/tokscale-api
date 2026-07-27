@@ -111,6 +111,7 @@ def api_server(
         verification_url=f"http://localhost:{port}/device",
         bootstrap_token=bootstrap_token,
         bootstrap_user=test_user,
+        require_oauth=False,
     )
 
     # Create app with settings

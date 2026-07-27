@@ -44,10 +44,25 @@ class OAuthService:
         )
         return self._oauth_client.authorization_url(state=state, code_challenge=self._code_challenge(code_verifier))
 
+    def begin_direct_authorization(self) -> str:
+        code_verifier = token_urlsafe(64)
+        state = token_urlsafe(32)
+        self._authorizations.add(
+            OAuthAuthorization(
+                state=state,
+                code_verifier=code_verifier,
+                expires_at=self._now() + timedelta(minutes=10),
+            )
+        )
+        return self._oauth_client.authorization_url(state=state, code_challenge=self._code_challenge(code_verifier))
+
     async def complete_authorization(self, code: str, state: str) -> str:
         authorization = self._authorizations.pop(state)
         if authorization is None or authorization.expires_at <= self._now():
             raise OAuthError("OAuth authorization is invalid or expired")
+        if authorization.device_code is None:
+            raise OAuthError("OAuth authorization is missing device code")
+
         device_authorization = self._device_authorizations.get(authorization.device_code)
         if device_authorization is None:
             raise OAuthError("OAuth device authorization no longer exists")
@@ -55,6 +70,32 @@ class OAuthService:
         user = await self._oauth_client.user_from_code(code, authorization.code_verifier)
         self._auth_service.approve_device_authorization(authorization.device_code, user)
         return device_authorization.user_code
+
+    async def complete_authorization_with_token(self, code: str, state: str) -> tuple[str | None, str]:
+        authorization = self._authorizations.pop(state)
+        if authorization is None or authorization.expires_at <= self._now():
+            raise OAuthError("OAuth authorization is invalid or expired")
+
+        user = await self._oauth_client.user_from_code(code, authorization.code_verifier)
+
+        # Direct OAuth login (no device code)
+        if authorization.device_code is None:
+            token = self._auth_service.create_token_for_user(user)
+            return None, token
+
+        # Device flow OAuth login
+        device_authorization = self._device_authorizations.get(authorization.device_code)
+        if device_authorization is None:
+            raise OAuthError("OAuth device authorization no longer exists")
+
+        self._auth_service.approve_device_authorization(authorization.device_code, user)
+
+        # Poll to get the token
+        poll_response = self._auth_service.poll_device_authorization(authorization.device_code)
+        if poll_response.status != "complete" or poll_response.token is None:
+            raise OAuthError("Failed to obtain authentication token")
+
+        return device_authorization.user_code, poll_response.token
 
     @staticmethod
     def _code_challenge(code_verifier: str) -> str:

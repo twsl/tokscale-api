@@ -15,6 +15,7 @@ def settings(tmp_path: Path) -> Settings:
         bootstrap_token="tt_test_token",
         bootstrap_user=UserIdentity(username="alice", avatar_url="https://example.com/alice.png"),
         database_url=f"sqlite:///{tmp_path / 'tokscale.db'}",
+        require_oauth=False,
     )
 
 
@@ -31,6 +32,7 @@ def in_memory_client() -> Generator[TestClient]:
         bootstrap_token="tt_test_token",
         bootstrap_user=UserIdentity(username="alice", avatar_url="https://example.com/alice.png"),
         database_url="sqlite:///:memory:",
+        require_oauth=False,
     )
     with TestClient(create_app(settings=settings)) as test_client:
         yield test_client

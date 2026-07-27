@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import Depends, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from tokscale_api.core import AuthenticationError, AuthService, OAuthService, SubmissionService, UserIdentity
+from tokscale_api.core import AuthenticationError, AuthService, OAuthService, Settings, SubmissionService, UserIdentity
 
 bearer_auth = HTTPBearer(
     auto_error=False,
@@ -26,6 +26,10 @@ def get_oauth_service(request: Request) -> OAuthService:
     if oauth_service is None:
         raise AuthenticationError("OAuth is not configured")
     return oauth_service
+
+
+def get_settings(request: Request) -> Settings:
+    return request.app.state.settings
 
 
 def get_current_user(

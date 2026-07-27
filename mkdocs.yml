@@ -6,6 +6,7 @@ copyright: Copyright &copy; 2026 twsl
 
 nav:
   - Home: index.md
+  - Social: SOCIAL_FEATURE.md
   - API: $api/tokscale_api.***
   - Examples: notebooks/index.md
 

@@ -39,10 +39,30 @@ uv add tokscale-api
 
 ## How to use it
 
-```python
-import tokscale_api
+Copy `.env.example` to `.env` and configure your settings:
 
-...
+```bash
+cp .env.example .env
+```
+
+Start the API server:
+
+```bash
+# Using the CLI
+uv run tokscale-api
+
+# Or with environment variables
+TOKSCALE_HOST=0.0.0.0 TOKSCALE_PORT=3000 uv run tokscale-api
+```
+
+Or programmatically:
+
+```python
+import uvicorn
+from tokscale_api.app import create_app
+
+app = create_app()
+uvicorn.run(app, host="127.0.0.1", port=3000)
 ```
 
 ## Docs

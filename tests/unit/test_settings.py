@@ -3,8 +3,48 @@ import pytest
 from tokscale_api.core import Settings
 
 
+@pytest.fixture(autouse=True)
+def _clear_settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "OAUTH_AUTHORIZATION_URL",
+        "OAUTH_AVATAR_URL_FIELD",
+        "OAUTH_CLIENT_ID",
+        "OAUTH_CLIENT_SECRET",
+        "OAUTH_PROVIDER_NAME",
+        "OAUTH_SCOPES",
+        "OAUTH_TOKEN_URL",
+        "OAUTH_USERINFO_URL",
+        "OAUTH_USERNAME_FIELD",
+        "REQUIRE_OAUTH",
+        "TOKSCALE_API_URL",
+        "TOKSCALE_BOOTSTRAP_AVATAR_URL",
+        "TOKSCALE_BOOTSTRAP_TOKEN",
+        "TOKSCALE_BOOTSTRAP_USERNAME",
+        "TOKSCALE_DATABASE_URL",
+        "TOKSCALE_FAVICON_URL",
+        "USE_GITHUB_OAUTH",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_require_oauth_defaults_to_true(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REQUIRE_OAUTH", raising=False)
+
+    settings = Settings.from_environment()
+
+    assert settings.require_oauth is True
+
+
+def test_require_oauth_can_be_disabled_via_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REQUIRE_OAUTH", "false")
+
+    settings = Settings.from_environment()
+
+    assert settings.require_oauth is False
+
+
 def test_github_oauth_uses_default_provider_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("use_github_oauth", "true")
+    monkeypatch.setenv("USE_GITHUB_OAUTH", "true")
     monkeypatch.setenv("OAUTH_CLIENT_ID", "github-client-id")
     monkeypatch.setenv("OAUTH_CLIENT_SECRET", "github-client-secret")
     monkeypatch.setenv("TOKSCALE_API_URL", "https://api.example")

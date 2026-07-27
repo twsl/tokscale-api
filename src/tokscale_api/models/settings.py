@@ -38,7 +38,7 @@ class Settings:
         if (oauth_client_id is None) != (oauth_client_secret is None):
             raise ValueError("OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET must be configured together")
         if use_github_oauth and oauth_client_id is None:
-            raise ValueError("use_github_oauth requires OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET")
+            raise ValueError("USE_GITHUB_OAUTH requires OAUTH_CLIENT_ID and OAUTH_CLIENT_SECRET")
         if oauth_client_id is not None and not use_github_oauth:
             missing = [
                 name

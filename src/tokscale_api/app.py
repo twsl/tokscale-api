@@ -1,7 +1,9 @@
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRouter
+from nicegui import ui
 
 from tokscale_api.__about__ import __version__
 from tokscale_api.api import authentication_router, oauth_router, submission_router
@@ -18,6 +20,8 @@ from tokscale_api.core import (
     TokenStore,
 )
 from tokscale_api.core.database import SessionFactory, database_session_factory, init_database
+from tokscale_api.services import LeaderboardService, UserProfileService
+from tokscale_api.ui import setup_nicegui
 from tokscale_api.utils import error_response
 
 
@@ -27,16 +31,17 @@ def create_app(
     oauth_service: OAuthService | None = None,
     submission_service: SubmissionService | None = None,
 ) -> FastAPI:
+    load_dotenv()
     application_settings = settings or Settings.from_environment()
     application = FastAPI(
         title="Tokscale API",
         description="Tokscale social platform API for AI token usage analytics.",
         version=__version__,
-        contact={"name": "Tokscale", "url": "https://tokscale.twsl.dev"},
+        contact={"name": "Tokscale", "url": application_settings.base_url},
         license_info={"name": "MIT", "url": "https://github.com/twsl/tokscale-api/blob/main/LICENSE"},
         openapi_version="3.1.0",
         servers=[
-            {"url": "https://tokscale.twsl.dev", "description": "Production server"},
+            {"url": application_settings.base_url, "description": "Production server"},
             {"url": "http://localhost:3000", "description": "Local development server"},
         ],
         openapi_tags=[
@@ -48,16 +53,31 @@ def create_app(
     session_factory = database_session_factory(application_settings.database_url)
     init_database(session_factory)
     application.state.database_session_factory = session_factory
+    application.state.settings = application_settings
     application.state.auth_service = auth_service or _auth_service(application_settings, session_factory)
     application.state.oauth_service = oauth_service or _oauth_service(
         application_settings, application.state.auth_service, session_factory
     )
-    application.state.submission_service = submission_service or SubmissionService(
-        store=SubmissionStore(session_factory)
+    if application_settings.require_oauth and application.state.oauth_service is None:
+        raise RuntimeError(
+            "OAuth is required but not configured. Set OAUTH_CLIENT_ID/OAUTH_CLIENT_SECRET together with "
+            "OAUTH_AUTHORIZATION_URL, OAUTH_TOKEN_URL, and OAUTH_USERINFO_URL. Set REQUIRE_OAUTH=false to run "
+            "without OAuth."
+        )
+    application.state.oauth_provider_name = application_settings.oauth_provider_name
+    submission_store = SubmissionStore(session_factory)
+    application.state.submission_service = submission_service or SubmissionService(store=submission_store)
+    token_store = application.state.auth_service._token_store
+    application.state.leaderboard_service = LeaderboardService(
+        submission_store=submission_store, token_store=token_store
+    )
+    application.state.user_profile_service = UserProfileService(
+        submission_store=submission_store, token_store=token_store
     )
     application.include_router(authentication_router)
     application.include_router(oauth_router)
     application.include_router(submission_router)
+    setup_nicegui(application)
     application.include_router(_health_router())
     _register_exception_handlers(application)
     return application
@@ -137,4 +157,9 @@ async def _server_error_handler(_: Request, __: Exception) -> JSONResponse:
     return error_response(status_code=500, error="Server error")
 
 
-app = create_app()
+def __getattr__(name: str) -> FastAPI:
+    # Build the default app lazily so that importing `create_app` (as tests do to build
+    # their own explicitly-configured apps) doesn't force full, OAuth-checked startup.
+    if name == "app":
+        return create_app()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

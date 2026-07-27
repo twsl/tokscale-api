@@ -50,7 +50,7 @@ class AuthService:
     def poll_device_authorization(self, device_code: str) -> DevicePollResponse:
         authorization = self._device_authorizations.get(device_code)
         if authorization is None:
-            raise DeviceCodeError("Invalid device code")
+            raise DeviceCodeError("Invalid or expired device code")
         if authorization.expires_at <= self._now():
             return DevicePollResponse(status="expired", error="Device code expired")
         if authorization.user is None:
@@ -69,6 +69,9 @@ class AuthService:
         if authorization is None or authorization.expires_at <= self._now():
             raise DeviceCodeError("Invalid or expired device code")
         self._device_authorizations.approve(device_code, user)
+
+    def create_token_for_user(self, user: UserIdentity) -> str:
+        return self._token_store.issue(user)
 
     def validate_token(self, token: str) -> TokenValidationResponse:
         user = self.authenticate_token(token)

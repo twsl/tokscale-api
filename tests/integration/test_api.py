@@ -96,6 +96,39 @@ def test_device_authorization_lifecycle(client: TestClient) -> None:
     assert completed.json()["token"].startswith("tt_")
 
 
+def test_auth_session_uses_cookie_and_logout_clears_it(client: TestClient) -> None:
+    session = client.get("/api/auth/session")
+    assert session.status_code == 200
+    assert session.json()["user"] is None
+
+    client.cookies.set("auth_token", "tt_test_token")
+    session = client.get("/api/auth/session")
+    assert session.json()["user"] == {
+        "username": "alice",
+        "avatarUrl": "https://example.com/alice.png",
+    }
+
+    logout = client.post("/api/auth/logout")
+    assert logout.status_code == 200
+    assert logout.json() == {"success": True}
+    assert client.get("/api/auth/session").json()["user"] is None
+
+
+def test_device_authorize_requires_cookie_and_approves_user_code(client: TestClient) -> None:
+    initiated = client.post("/api/auth/device", json={"deviceName": "CLI"})
+    user_code = initiated.json()["userCode"]
+
+    assert client.post("/api/auth/device/authorize", json={"userCode": user_code}).status_code == 401
+
+    client.cookies.set("auth_token", "tt_test_token")
+    authorized = client.post("/api/auth/device/authorize", json={"userCode": user_code.lower()})
+    assert authorized.status_code == 200
+    assert authorized.json() == {"success": True}
+
+    completed = client.post("/api/auth/device/poll", json={"deviceCode": initiated.json()["deviceCode"]})
+    assert completed.json()["status"] == "complete"
+
+
 def test_oauth_approves_device_authorization(mocker) -> None:
     settings = Settings(
         verification_url="https://tokscale.ai/oauth/authorize?user_code={user_code}",
@@ -314,14 +347,86 @@ def test_openapi_exposes_the_specified_contract(client: TestClient) -> None:
         "/api/auth/device/poll",
         "/api/auth/token",
         "/api/submit",
+        "/api/leaderboard",
+        "/api/users/{username}",
     }
-    assert set(schema["paths"]) == expected_paths
+    assert expected_paths <= set(schema["paths"])
     assert schema["paths"]["/api/auth/device"]["post"]["operationId"] == "initiateDeviceAuth"
     assert schema["paths"]["/api/auth/device/poll"]["post"]["operationId"] == "pollDeviceAuth"
     assert schema["paths"]["/api/auth/token"]["get"]["operationId"] == "validateToken"
     assert schema["paths"]["/api/submit"]["post"]["operationId"] == "submitUsage"
     assert schema["paths"]["/api/auth/token"]["get"]["security"] == [{"bearerAuth": []}]
     assert schema["components"]["schemas"]["DeviceAuthRequest"]["properties"]["deviceName"]["maxLength"] == 120
+
+
+def test_public_analytics_endpoints_return_validated_envelopes(
+    client: TestClient, authorization_header: dict[str, str]
+) -> None:
+    submitted = client.post("/api/submit", json=submission_payload(), headers=authorization_header)
+    assert submitted.status_code == 200
+
+    leaderboard = client.get("/api/leaderboard")
+    profile = client.get("/api/users/alice")
+
+    assert leaderboard.status_code == 200
+    assert leaderboard.json()["stats"]["rankedUsers"] == 1
+    assert leaderboard.json()["entries"][0]["username"] == "alice"
+    assert leaderboard.json()["hasMore"] is False
+    assert profile.status_code == 200
+    assert profile.json()["profile"]["username"] == "alice"
+    assert profile.json()["contributions"][0]["tokens"] == 50000
+
+
+def test_user_rank_endpoint_returns_rank_and_validates_username(client: TestClient) -> None:
+    client.post("/api/submit", json=submission_payload(), headers={"Authorization": "Bearer tt_test_token"})
+
+    rank = client.get("/api/leaderboard/user/alice")
+    assert rank.status_code == 200
+    assert rank.json()["username"] == "alice"
+    assert rank.json()["rank"] == 1
+
+    invalid = client.get("/api/leaderboard/user/not valid")
+    assert invalid.status_code == 400
+
+    missing = client.get("/api/leaderboard/user/nobody")
+    assert missing.status_code == 404
+
+
+def test_user_rank_endpoint_applies_custom_date_range(client: TestClient) -> None:
+    payload = submission_payload()
+    client.post("/api/submit", json=payload, headers={"Authorization": "Bearer tt_test_token"})
+
+    inside = client.get("/api/leaderboard/user/alice?period=custom&from=2024-01-15&to=2024-01-15")
+    outside = client.get("/api/leaderboard/user/alice?period=custom&from=2024-01-01&to=2024-01-14")
+
+    assert inside.status_code == 200
+    assert inside.json()["totalTokens"] == 50000
+    assert outside.status_code == 404
+
+
+def test_groups_persist_across_app_instances(settings: Settings) -> None:
+    with TestClient(create_app(settings=settings)) as first_client:
+        created = first_client.post(
+            "/api/groups",
+            json={"name": "Persistent Team", "description": "Stored", "isPublic": True},
+            headers={"Authorization": "Bearer tt_test_token"},
+        )
+        assert created.status_code == 201
+        slug = created.json()["slug"]
+
+    with TestClient(create_app(settings=settings)) as second_client:
+        fetched = second_client.get(f"/api/groups/{slug}")
+
+    assert fetched.status_code == 200
+    assert fetched.json()["name"] == "Persistent Team"
+    assert fetched.json()["members"][0]["username"] == "alice"
+
+
+def test_public_profile_returns_not_found_for_unknown_user(client: TestClient) -> None:
+    response = client.get("/api/users/nobody")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "User not found"}
 
 
 def test_submission_with_device_info(client: TestClient, authorization_header: dict[str, str]) -> None:

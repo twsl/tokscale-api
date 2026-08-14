@@ -5,7 +5,10 @@ from tokscale_api.ui.pages import (
     create_device_page,
     create_home_page,
     create_leaderboard_page,
+    create_local_page,
     create_login_page,
+    create_profile_page,
+    create_settings_page,
     create_user_profile_page,
 )
 from tokscale_api.ui.theme import inject_theme
@@ -45,4 +48,7 @@ def setup_nicegui(app):
     create_login_page()
     create_device_page()
     create_leaderboard_page()
+    create_local_page()
+    create_profile_page()
+    create_settings_page()
     create_user_profile_page()

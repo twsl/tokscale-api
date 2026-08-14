@@ -17,8 +17,11 @@ class LeaderboardService:
         sort_by: str = "tokens",
         limit: int = 50,
         offset: int = 0,
+        period_start: date | None = None,
+        period_end: date | None = None,
     ) -> list[LeaderboardEntry]:
-        period_start, period_end = self._parse_period(period)
+        if period_start is None and period_end is None:
+            period_start, period_end = self._parse_period(period)
         aggregates = self._submission_store.get_leaderboard_data(period_start, period_end, sort_by)
         entries = []
         for idx, agg in enumerate(aggregates[offset : offset + limit], start=offset + 1):
@@ -35,8 +38,11 @@ class LeaderboardService:
             )
         return entries
 
-    def get_leaderboard_stats(self, period: str = "all") -> LeaderboardStats:
-        period_start, period_end = self._parse_period(period)
+    def get_leaderboard_stats(
+        self, period: str = "all", period_start: date | None = None, period_end: date | None = None
+    ) -> LeaderboardStats:
+        if period_start is None and period_end is None:
+            period_start, period_end = self._parse_period(period)
         aggregates = self._submission_store.get_leaderboard_data(period_start, period_end)
         return LeaderboardStats(
             ranked_users=len(aggregates),
@@ -44,8 +50,16 @@ class LeaderboardService:
             total_cost=sum(agg.total_cost for agg in aggregates),
         )
 
-    def get_user_rank(self, username: str, period: str = "all", sort_by: str = "tokens") -> int | None:
-        period_start, period_end = self._parse_period(period)
+    def get_user_rank(
+        self,
+        username: str,
+        period: str = "all",
+        sort_by: str = "tokens",
+        period_start: date | None = None,
+        period_end: date | None = None,
+    ) -> int | None:
+        if period_start is None and period_end is None:
+            period_start, period_end = self._parse_period(period)
         aggregates = self._submission_store.get_leaderboard_data(period_start, period_end, sort_by)
         for idx, agg in enumerate(aggregates, start=1):
             if agg.username == username:

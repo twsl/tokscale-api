@@ -1,12 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import AnyUrl
 
 from tokscale_api.api.dependencies import get_auth_service, get_current_user
 from tokscale_api.core import AuthenticationError, AuthService, DeviceCodeError, UserIdentity
-from tokscale_api.models.requests import DeviceAuthRequest, DevicePollRequest
+from tokscale_api.models.requests import DeviceAuthorizeRequest, DeviceAuthRequest, DevicePollRequest
 from tokscale_api.models.responses import (
     DeviceAuthResponse,
     DevicePollResponse,
@@ -17,6 +17,59 @@ from tokscale_api.models.responses import (
 from tokscale_api.utils import error_response
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+
+@router.get("/session", operation_id="getSession")
+def get_session(request: Request) -> dict[str, UserInfo | None]:
+    token = request.cookies.get("auth_token")
+    if token is None:
+        return {"user": None}
+    try:
+        user = request.app.state.auth_service.authenticate_token(token)
+    except AuthenticationError:
+        return {"user": None}
+    avatar_url = AnyUrl(user.avatar_url) if user.avatar_url is not None else None
+    return {"user": UserInfo(username=user.username, avatar_url=avatar_url)}
+
+
+@router.post("/logout", operation_id="logout")
+def logout(response: Response) -> dict[str, bool]:
+    response.delete_cookie(key="auth_token", path="/")
+    return {"success": True}
+
+
+@router.post(
+    "/device/authorize",
+    operation_id="authorizeDevice",
+    response_model=None,
+    responses={
+        400: {"description": "Invalid user code", "model": ErrorResponse},
+        401: {"description": "Authentication required", "model": ErrorResponse},
+    },
+)
+def authorize_device(
+    payload: DeviceAuthorizeRequest,
+    request: Request,
+) -> dict[str, bool] | JSONResponse:
+    token = request.cookies.get("auth_token")
+    if token is None:
+        return error_response(status_code=401, error="Not authenticated")
+    try:
+        user = request.app.state.auth_service.authenticate_token(token)
+    except AuthenticationError:
+        return error_response(status_code=401, error="Not authenticated")
+
+    normalized_code = "".join(character for character in payload.user_code.upper() if character.isalnum())
+    if len(normalized_code) == 8:
+        normalized_code = f"{normalized_code[:4]}-{normalized_code[4:]}"
+    authorization = request.app.state.auth_service.device_authorizations.get_by_user_code(normalized_code)
+    if authorization is None:
+        return error_response(status_code=400, error="Invalid or expired code")
+    try:
+        request.app.state.auth_service.approve_device_authorization(authorization.device_code, user)
+    except DeviceCodeError:
+        return error_response(status_code=400, error="Invalid or expired code")
+    return {"success": True}
 
 
 @router.post(

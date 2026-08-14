@@ -127,6 +127,31 @@ def test_device_page_accessible(client: TestClient) -> None:
     assert "Authorize Device" in response.text
 
 
+def test_local_viewer_accessible_without_authentication(client: TestClient) -> None:
+    response = client.get("/local")
+
+    assert response.status_code == 200
+    assert "Local viewer" in response.text
+
+
+def test_profile_redirects_authenticated_user_to_public_profile(client: TestClient) -> None:
+    response = client.get("/profile", headers={"Authorization": "Bearer tt_test_token"}, follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/u/alice"
+
+
+def test_settings_page_requires_authentication(client: TestClient) -> None:
+    response = client.get("/settings", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/login"
+
+
+def test_settings_page_shows_authenticated_account(client: TestClient) -> None:
+    response = client.get("/settings", cookies={"auth_token": "tt_test_token"})
+    assert response.status_code == 200
+    assert "@alice" in response.text
+
+
 def test_device_page_shows_oauth_login_when_configured(client: TestClient) -> None:
     """Test that device page offers browser OAuth login when configured."""
     sentinel = object()

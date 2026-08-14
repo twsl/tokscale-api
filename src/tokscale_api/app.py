@@ -6,7 +6,13 @@ from fastapi.routing import APIRouter
 from nicegui import ui
 
 from tokscale_api.__about__ import __version__
-from tokscale_api.api import authentication_router, oauth_router, submission_router
+from tokscale_api.api import (
+    analytics_router,
+    authentication_router,
+    compatibility_router,
+    oauth_router,
+    submission_router,
+)
 from tokscale_api.core import (
     AuthenticationError,
     AuthService,
@@ -20,7 +26,7 @@ from tokscale_api.core import (
     TokenStore,
 )
 from tokscale_api.core.database import SessionFactory, database_session_factory, init_database
-from tokscale_api.services import LeaderboardService, UserProfileService
+from tokscale_api.services import GroupService, LeaderboardService, UserProfileService
 from tokscale_api.ui import setup_nicegui
 from tokscale_api.utils import error_response
 
@@ -66,8 +72,11 @@ def create_app(
         )
     application.state.oauth_provider_name = application_settings.oauth_provider_name
     submission_store = SubmissionStore(session_factory)
+    application.state.submission_store = submission_store
     application.state.submission_service = submission_service or SubmissionService(store=submission_store)
     token_store = application.state.auth_service._token_store
+    application.state.token_store = token_store
+    application.state.group_service = GroupService(session_factory)
     application.state.leaderboard_service = LeaderboardService(
         submission_store=submission_store, token_store=token_store
     )
@@ -75,8 +84,10 @@ def create_app(
         submission_store=submission_store, token_store=token_store
     )
     application.include_router(authentication_router)
+    application.include_router(analytics_router)
     application.include_router(oauth_router)
     application.include_router(submission_router)
+    application.include_router(compatibility_router)
     setup_nicegui(application)
     application.include_router(_health_router())
     _register_exception_handlers(application)

@@ -99,6 +99,22 @@ class SubmissionStore:
                 return [self._payload_adapter.validate_json(row.payload_json) for row in rows]
         return []
 
+    def delete_user_data(self, username: str) -> int:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                rows = session.query(SubmissionRow).filter(SubmissionRow.username == username).all()
+                count = len(rows)
+                for row in rows:
+                    session.delete(row)
+                session.commit()
+                return count
+        submission_ids = [
+            submission_id for submission_id, response in self._submissions.items() if response.username == username
+        ]
+        for submission_id in submission_ids:
+            del self._submissions[submission_id]
+        return len(submission_ids)
+
     def get_leaderboard_data(
         self, period_start: date | None = None, period_end: date | None = None, sort_by: str = "tokens"
     ) -> list[UserAggregate]:

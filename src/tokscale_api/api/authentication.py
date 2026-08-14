@@ -34,7 +34,8 @@ def get_session(request: Request) -> dict[str, UserInfo | None]:
 
 @router.post("/logout", operation_id="logout")
 def logout(response: Response) -> dict[str, bool]:
-    response.delete_cookie(key="auth_token", path="/")
+    response.delete_cookie(key="auth_token", path="/", samesite="lax")
+    response.set_cookie(key="auth_token", value="", max_age=0, expires=0, path="/", samesite="lax")
     return {"success": True}
 
 

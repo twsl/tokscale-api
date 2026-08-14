@@ -111,6 +111,8 @@ def test_auth_session_uses_cookie_and_logout_clears_it(client: TestClient) -> No
     logout = client.post("/api/auth/logout")
     assert logout.status_code == 200
     assert logout.json() == {"success": True}
+    assert 'auth_token=""' in logout.headers["set-cookie"]
+    client.cookies.clear()
     assert client.get("/api/auth/session").json()["user"] is None
 
 

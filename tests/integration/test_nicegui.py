@@ -4,8 +4,10 @@ from collections.abc import Generator
 import os
 from pathlib import Path
 from tempfile import gettempdir
+from typing import cast
 from unittest.mock import AsyncMock
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from nicegui import core
 import pytest
@@ -147,7 +149,8 @@ def test_settings_page_requires_authentication(client: TestClient) -> None:
 
 
 def test_settings_page_shows_authenticated_account(client: TestClient) -> None:
-    response = client.get("/settings", cookies={"auth_token": "tt_test_token"})
+    client.cookies.set("auth_token", "tt_test_token")
+    response = client.get("/settings")
     assert response.status_code == 200
     assert "@alice" in response.text
 
@@ -155,25 +158,26 @@ def test_settings_page_shows_authenticated_account(client: TestClient) -> None:
 def test_device_page_shows_oauth_login_when_configured(client: TestClient) -> None:
     """Test that device page offers browser OAuth login when configured."""
     sentinel = object()
-    previous_oauth_service = getattr(client.app.state, "oauth_service", sentinel)
-    previous_provider_name = getattr(client.app.state, "oauth_provider_name", sentinel)
+    app = cast(FastAPI, client.app)
+    previous_oauth_service = getattr(app.state, "oauth_service", sentinel)
+    previous_provider_name = getattr(app.state, "oauth_provider_name", sentinel)
     previous_core_oauth_service = getattr(core.app.state, "oauth_service", sentinel)
     previous_core_provider_name = getattr(core.app.state, "oauth_provider_name", sentinel)
-    client.app.state.oauth_service = object()
-    client.app.state.oauth_provider_name = "GitHub"
-    core.app.state.oauth_service = client.app.state.oauth_service
-    core.app.state.oauth_provider_name = client.app.state.oauth_provider_name
+    app.state.oauth_service = object()
+    app.state.oauth_provider_name = "GitHub"
+    core.app.state.oauth_service = app.state.oauth_service
+    core.app.state.oauth_provider_name = app.state.oauth_provider_name
     try:
         response = client.get("/device")
     finally:
         if previous_oauth_service is sentinel:
-            client.app.state._state.pop("oauth_service", None)
+            app.state._state.pop("oauth_service", None)
         else:
-            client.app.state.oauth_service = previous_oauth_service
+            app.state.oauth_service = previous_oauth_service
         if previous_provider_name is sentinel:
-            client.app.state._state.pop("oauth_provider_name", None)
+            app.state._state.pop("oauth_provider_name", None)
         else:
-            client.app.state.oauth_provider_name = previous_provider_name
+            app.state.oauth_provider_name = previous_provider_name
         if previous_core_oauth_service is sentinel:
             core.app.state._state.pop("oauth_service", None)
         else:
@@ -191,25 +195,27 @@ def test_device_page_shows_oauth_login_when_configured(client: TestClient) -> No
 def test_device_page_skips_oauth_login_when_authenticated_via_cookie(client: TestClient) -> None:
     """Test that an existing auth cookie skips the OAuth login prompt and goes straight to code input."""
     sentinel = object()
-    previous_oauth_service = getattr(client.app.state, "oauth_service", sentinel)
-    previous_provider_name = getattr(client.app.state, "oauth_provider_name", sentinel)
+    app = cast(FastAPI, client.app)
+    previous_oauth_service = getattr(app.state, "oauth_service", sentinel)
+    previous_provider_name = getattr(app.state, "oauth_provider_name", sentinel)
     previous_core_oauth_service = getattr(core.app.state, "oauth_service", sentinel)
     previous_core_provider_name = getattr(core.app.state, "oauth_provider_name", sentinel)
-    client.app.state.oauth_service = object()
-    client.app.state.oauth_provider_name = "GitHub"
-    core.app.state.oauth_service = client.app.state.oauth_service
-    core.app.state.oauth_provider_name = client.app.state.oauth_provider_name
+    app.state.oauth_service = object()
+    app.state.oauth_provider_name = "GitHub"
+    core.app.state.oauth_service = app.state.oauth_service
+    core.app.state.oauth_provider_name = app.state.oauth_provider_name
+    client.cookies.set("auth_token", "tt_test_token")
     try:
-        response = client.get("/device", cookies={"auth_token": "tt_test_token"})
+        response = client.get("/device")
     finally:
         if previous_oauth_service is sentinel:
-            client.app.state._state.pop("oauth_service", None)
+            app.state._state.pop("oauth_service", None)
         else:
-            client.app.state.oauth_service = previous_oauth_service
+            app.state.oauth_service = previous_oauth_service
         if previous_provider_name is sentinel:
-            client.app.state._state.pop("oauth_provider_name", None)
+            app.state._state.pop("oauth_provider_name", None)
         else:
-            client.app.state.oauth_provider_name = previous_provider_name
+            app.state.oauth_provider_name = previous_provider_name
         if previous_core_oauth_service is sentinel:
             core.app.state._state.pop("oauth_service", None)
         else:

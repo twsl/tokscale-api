@@ -120,6 +120,48 @@ class SubmissionStore:
     ) -> list[UserAggregate]:
         if self._session_factory is not None:
             with self._session_factory() as session:
+                if period_start is not None or period_end is not None:
+                    rows = session.execute(select(SubmissionRow)).scalars().all()
+                    aggregates: dict[str, UserAggregate] = {}
+                    for row in rows:
+                        payload = self._payload_adapter.validate_json(row.payload_json)
+                        contributions = [
+                            contribution
+                            for contribution in payload.contributions
+                            if (period_start is None or contribution.date >= period_start)
+                            and (period_end is None or contribution.date <= period_end)
+                        ]
+                        if not contributions:
+                            continue
+                        total_tokens = sum(contribution.totals.tokens for contribution in contributions)
+                        total_cost = sum(contribution.totals.cost for contribution in contributions)
+                        current = aggregates.get(row.username)
+                        if current is None:
+                            aggregates[row.username] = UserAggregate(
+                                username=row.username,
+                                total_tokens=total_tokens,
+                                total_cost=total_cost,
+                                submission_count=1,
+                                first_submission_at=row.created_at,
+                                last_submission_at=row.created_at,
+                            )
+                        else:
+                            aggregates[row.username] = UserAggregate(
+                                username=row.username,
+                                total_tokens=current.total_tokens + total_tokens,
+                                total_cost=current.total_cost + total_cost,
+                                submission_count=current.submission_count + 1,
+                                first_submission_at=min(current.first_submission_at, row.created_at),
+                                last_submission_at=max(current.last_submission_at, row.created_at),
+                            )
+                    return sorted(
+                        aggregates.values(),
+                        key=lambda aggregate: (
+                            aggregate.total_cost if sort_by == "cost" else aggregate.total_tokens,
+                            aggregate.username,
+                        ),
+                        reverse=True,
+                    )
                 stmt = select(
                     SubmissionRow.username,
                     func.sum(SubmissionRow.total_tokens).label("total_tokens"),

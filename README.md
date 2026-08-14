@@ -19,9 +19,18 @@
 
 A self-hosted social api for [tokscale](https://github.com/junhoyeo/tokscale) - Track token usage across AI coding agents from your terminal.
 
+## Motivation
+
+I wanted to track my token usage at work across AI coding agents in different Docker containers via the social feature of `tokscale`.
+However, I didn't want to rely on the public API server, so I created this self-hosted API server.
+Instead of just Github OAuth, I also added support for Generic OAuth, so you can use your preferred provider to log in.
+I could have just added the OAuth support to `tokscale`, but I only noticed that the frontend [code](https://github.com/junhoyeo/tokscale/tree/main/packages/frontend) was available after I had already reversed and implemented the API server in Python.
+Now it's a fun little toy project for `fastapi` and `nicegui` with OAuth support.
+
 ## Features
 
 - Self-hosted API server for tracking token usage with `tokscale`
+- Supports generic OAuth providers
 
 ## Installation
 

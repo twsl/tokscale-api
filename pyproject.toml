@@ -25,7 +25,7 @@ dependencies = [
     "nicegui>=3.16.0",
     "pydantic>=2.13.4",
     "python-dotenv>=1.2.2",
-    "sqlalchemy>=2.0.51",
+    "sqlalchemy>=2.0.52",
     "uvicorn>=0.52.1",
 ]
 

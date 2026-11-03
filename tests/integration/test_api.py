@@ -146,7 +146,7 @@ def test_oauth_approves_device_authorization(mocker) -> None:
         oauth_avatar_url_field="avatar_url",
         oauth_callback_url="https://tokscale.ai/oauth/callback",
         oauth_client_id="github-client-id",
-        oauth_client_secret="github-client-secret",
+        oauth_client_secret="github-client-secret",  # nosec B106
         oauth_scopes="read:user user:email",
         oauth_token_url="https://github.com/login/oauth/access_token",
         oauth_username_field="login",
@@ -195,7 +195,7 @@ def test_oauth_direct_login(mocker, settings: Settings) -> None:
         oauth_avatar_url_field="avatar_url",
         oauth_callback_url="https://tokscale.ai/oauth/callback",
         oauth_client_id="github-client-id",
-        oauth_client_secret="github-client-secret",
+        oauth_client_secret="github-client-secret",  # nosec B106
         oauth_scopes="read:user user:email",
         oauth_token_url="https://github.com/login/oauth/access_token",
         oauth_username_field="login",
@@ -243,7 +243,7 @@ def test_oauth_authorization_persists_between_apps(mocker, settings: Settings) -
         oauth_avatar_url_field="avatar_url",
         oauth_callback_url="https://tokscale.ai/oauth/callback",
         oauth_client_id="github-client-id",
-        oauth_client_secret="github-client-secret",
+        oauth_client_secret="github-client-secret",  # nosec B106
         oauth_scopes="read:user user:email",
         oauth_token_url="https://github.com/login/oauth/access_token",
         oauth_username_field="login",

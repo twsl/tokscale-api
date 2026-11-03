@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 
-import httpx
+import httpx2
 
 from tokscale_api.models.exceptions import OAuthError
 from tokscale_api.models.user_identity import UserIdentity
@@ -30,7 +30,7 @@ class OAuthClient:
         self._userinfo_url = userinfo_url
 
     def authorization_url(self, state: str, code_challenge: str) -> str:
-        request = httpx.Request(
+        request = httpx2.Request(
             "GET",
             self._authorization_url,
             params={
@@ -47,7 +47,7 @@ class OAuthClient:
 
     async def user_from_code(self, code: str, code_verifier: str) -> UserIdentity:
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx2.AsyncClient(timeout=10.0) as client:
                 token_response = await client.post(
                     self._token_url,
                     data={
@@ -67,7 +67,7 @@ class OAuthClient:
                     headers={"Accept": "application/json", "Authorization": f"Bearer {access_token}"},
                 )
                 user_response.raise_for_status()
-        except httpx.HTTPError as error:
+        except httpx2.HTTPError as error:
             raise OAuthError("OAuth authorization failed") from error
 
         return self._user_identity(user_response.json())

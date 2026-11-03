@@ -11,9 +11,9 @@ This test simulates the full workflow:
 import json
 import os
 from pathlib import Path
-import subprocess
+import subprocess  # nosec B404
 
-import httpx
+import httpx2
 import pytest
 
 from tokscale_api.core import UserIdentity
@@ -48,7 +48,7 @@ def test_copilot_cli_login_and_submit(
     }
 
     # Step 1: Verify server is running and token is valid
-    response = httpx.get(
+    response = httpx2.get(
         f"{server_url}/api/auth/token",
         headers={"Authorization": f"Bearer {bootstrap_token}"},
         timeout=5.0,
@@ -62,7 +62,7 @@ def test_copilot_cli_login_and_submit(
     print(f"\nRunning: bunx tokscale@latest login --token {bootstrap_token[:10]}...")
     print(f"TOKSCALE_API_URL: {server_url}")
 
-    login_result = subprocess.run(  # noqa: S603
+    login_result = subprocess.run(  # noqa: S603  # nosec B603, B607
         ["bunx", "tokscale@latest", "login", "--token", bootstrap_token],  # noqa: S607
         env=env,
         capture_output=True,
@@ -90,7 +90,7 @@ def test_copilot_cli_login_and_submit(
     print("\nRunning: bunx tokscale@latest submit")
     print(f"Copilot data directory: {copilot_data_dir}")
 
-    submit_result = subprocess.run(
+    submit_result = subprocess.run(  # nosec B603, B607
         ["bunx", "tokscale@latest", "submit"],  # noqa: S607
         env=env,
         capture_output=True,
@@ -147,7 +147,7 @@ def test_copilot_cli_submit_dry_run(
     }
 
     # Run dry-run submit
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603, B607
         ["bunx", "tokscale@latest", "submit", "--dry-run"],  # noqa: S607
         env=env,
         capture_output=True,

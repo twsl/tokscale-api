@@ -8,7 +8,7 @@ import socket
 import threading
 import time
 
-import httpx
+import httpx2
 import pytest
 import uvicorn
 
@@ -136,10 +136,10 @@ def api_server(
     max_retries = 30
     for i in range(max_retries):
         try:
-            response = httpx.get(f"{server_url}/docs", timeout=1.0)
+            response = httpx2.get(f"{server_url}/docs", timeout=1.0)
             if response.status_code == 200:
                 break
-        except (httpx.ConnectError, httpx.ReadTimeout):
+        except (httpx2.ConnectError, httpx2.ReadTimeout):
             if i < max_retries - 1:
                 time.sleep(0.5)
             else:

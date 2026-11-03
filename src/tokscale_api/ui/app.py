@@ -1,4 +1,4 @@
-import httpx
+import httpx2
 from nicegui import core, ui
 
 from tokscale_api.ui.pages import (
@@ -19,10 +19,10 @@ DEFAULT_FAVICON = "https://tokscale.ai/favicon.ico"
 def _validate_favicon_url(url: str) -> str:
     """Validate favicon URL resolves, otherwise return default."""
     try:
-        response = httpx.head(url, follow_redirects=True, timeout=2.0)
+        response = httpx2.head(url, follow_redirects=True, timeout=2.0)
         if response.is_success:
             return url
-    except Exception:  # noqa: S110
+    except Exception:  # noqa: S110  # nosec B110
         pass
     return DEFAULT_FAVICON
 

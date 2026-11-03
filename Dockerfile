@@ -47,7 +47,7 @@ EXPOSE 3000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import httpx; httpx.get('http://localhost:3000/health').raise_for_status()" || exit 1
+    CMD python -c "import httpx2; httpx2.get('http://localhost:3000/health').raise_for_status()" || exit 1
 
 # Run the application
 CMD ["tokscale-api"]

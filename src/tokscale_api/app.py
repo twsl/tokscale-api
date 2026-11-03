@@ -45,7 +45,6 @@ def create_app(
         version=__version__,
         contact={"name": "Tokscale", "url": application_settings.base_url},
         license_info={"name": "MIT", "url": "https://github.com/twsl/tokscale-api/blob/main/LICENSE"},
-        openapi_version="3.1.0",
         servers=[
             {"url": application_settings.base_url, "description": "Production server"},
             {"url": "http://localhost:3000", "description": "Local development server"},

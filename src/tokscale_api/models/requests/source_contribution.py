@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 from pydantic.dataclasses import dataclass
@@ -15,3 +15,4 @@ class SourceContribution:
     cost: Annotated[float, Field(json_schema_extra={"format": "double"})]
     messages: int
     provider_id: str | None = Field(default=None, alias="providerId")
+    provenance: dict[str, Any] | None = None

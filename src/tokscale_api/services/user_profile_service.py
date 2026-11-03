@@ -165,10 +165,13 @@ class UserProfileService:
         if period == "all":
             return None, None
         elif period == "month":
-            return today - timedelta(days=30), today
-        elif period == "this_month":
+            return today - timedelta(days=29), today
+        elif period in {"this_month", "this-month"}:
             return today.replace(day=1), today
+        elif period == "last-month":
+            period_end = today.replace(day=1) - timedelta(days=1)
+            return period_end.replace(day=1), period_end
         elif period == "week":
-            return today - timedelta(days=7), today
+            return today - timedelta(days=6), today
         else:
             return None, None

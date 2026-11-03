@@ -1,8 +1,10 @@
+from datetime import date, datetime
 from html import escape
 import re
-from typing import Any
+from typing import Annotated, Any
+import unicodedata
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from tokscale_api.core import AuthenticationError
@@ -27,8 +29,8 @@ def _user(request: Request, *, cookie_only: bool = False) -> UserIdentity | None
         return None
 
 
-def _required_user(request: Request) -> UserIdentity:
-    user = _user(request)
+def _required_user(request: Request, *, cookie_only: bool = False) -> UserIdentity:
+    user = _user(request, cookie_only=cookie_only)
     if user is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return user
@@ -50,33 +52,53 @@ def _group_payload(group: Group, request: Request) -> dict[str, Any]:
         for entry in request.app.state.leaderboard_service.get_leaderboard(limit=100)
         if entry.username in group.members
     ]
+    user = _user(request)
+    membership = group.members.get(user.username) if user is not None else None
+    data["membership"] = {"role": membership[1]} if membership is not None else None
     return data
 
 
+def _device_json(device: Any) -> dict[str, object]:
+    return {
+        "id": device.device_id or "legacy",
+        "deviceId": device.device_id,
+        "displayName": device.device_name,
+        "deviceName": device.device_name,
+        "totalTokens": device.total_tokens,
+        "totalCost": device.total_cost,
+        "submissionCount": device.submission_count,
+        "lastSubmittedAt": device.last_submitted_at,
+    }
+
+
 @router.get("/users/{username}/devices")
-def user_devices(username: str, request: Request) -> dict[str, object]:
+def user_devices(username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request) -> dict[str, object]:
     profile = request.app.state.user_profile_service.get_user_profile(username)
     if profile is None:
         raise HTTPException(status_code=404, detail="User not found")
     return {
         "username": username,
-        "devices": [device.__dict__ for device in request.app.state.user_profile_service.get_user_devices(username)],
+        "devices": [
+            _device_json(device) for device in request.app.state.user_profile_service.get_user_devices(username)
+        ],
     }
 
 
 @router.get("/users/{username}/devices/{device_id}")
-def user_device(username: str, device_id: str, request: Request) -> dict[str, object]:
-    if not UUID.fullmatch(device_id):
-        raise HTTPException(status_code=400, detail="Invalid device id")
+def user_device(
+    username: Annotated[str, Path(pattern=USERNAME.pattern)],
+    device_id: Annotated[str, Path(pattern=UUID.pattern)],
+    request: Request,
+) -> dict[str, object]:
     devices = request.app.state.user_profile_service.get_user_devices(username)
     device = next((item for item in devices if item.device_id == device_id), None)
     if device is None:
         raise HTTPException(status_code=404, detail="Device not found")
-    return {"user": {"username": username}, "device": device.__dict__, "contributions": []}
+    return {"user": {"username": username}, "device": _device_json(device), "contributions": []}
 
 
 @router.get("/users/{username}/groups")
-def user_groups(username: str, request: Request) -> dict[str, object]:
+def user_groups(username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request) -> dict[str, object]:
     user = (
         request.app.state.token_store.get_by_username(username) if hasattr(request.app.state, "token_store") else None
     )
@@ -87,19 +109,48 @@ def user_groups(username: str, request: Request) -> dict[str, object]:
 @router.get("/me/stats")
 def me_stats(request: Request) -> dict[str, object]:
     user = _required_user(request)
-    profile_service = request.app.state.user_profile_service
-    contributions = profile_service.get_user_contributions(user.username)
+    payloads = request.app.state.submission_store.get_user_payloads(user.username)
+    days: dict[date, dict[str, int | float]] = {}
+    devices: dict[str, dict[str, object]] = {}
+    last_submitted_at: datetime | None = None
+    for payload in payloads:
+        submitted_at = payload.meta.generated_at
+        if last_submitted_at is None or submitted_at > last_submitted_at:
+            last_submitted_at = submitted_at
+        device_id = payload.device.id if payload.device is not None else "legacy"
+        device = devices.setdefault(
+            device_id,
+            {
+                "id": device_id,
+                "displayName": payload.device.name if payload.device and payload.device.name else "Legacy submissions",
+                "lastSubmittedAt": submitted_at,
+            },
+        )
+        device_last_submitted_at = device["lastSubmittedAt"]
+        if isinstance(device_last_submitted_at, datetime) and submitted_at > device_last_submitted_at:
+            device["lastSubmittedAt"] = submitted_at
+        for daily in payload.contributions:
+            aggregate = days.setdefault(
+                daily.date,
+                {"tokens": 0, "inputTokens": 0, "outputTokens": 0, "cost": 0.0},
+            )
+            aggregate["tokens"] += daily.totals.tokens
+            aggregate["inputTokens"] += daily.token_breakdown.input
+            aggregate["outputTokens"] += daily.token_breakdown.output
+            aggregate["cost"] += daily.totals.cost
+    day_entries = [{"date": day.isoformat(), **totals} for day, totals in sorted(days.items())]
+    total_tokens = sum(int(day["tokens"]) for day in days.values())
+    total_cost = sum(float(day["cost"]) for day in days.values())
+    if not payloads:
+        devices = {}
     return {
         "schemaVersion": 1,
-        "totalTokens": sum(tokens for _, tokens, _, _ in contributions),
-        "totalCost": sum(cost for _, _, cost, _ in contributions),
-        "deviceCount": len(profile_service.get_user_devices(user.username)),
-        "lastSubmittedAt": None,
-        "days": [
-            {"date": day, "tokens": tokens, "inputTokens": 0, "outputTokens": 0, "cost": cost}
-            for day, tokens, cost, _ in contributions
-        ],
-        "devices": [device.__dict__ for device in profile_service.get_user_devices(user.username)],
+        "totalTokens": total_tokens,
+        "totalCost": total_cost,
+        "deviceCount": len(devices),
+        "lastSubmittedAt": last_submitted_at,
+        "days": day_entries,
+        "devices": sorted(devices.values(), key=lambda device: str(device["id"])),
     }
 
 
@@ -118,42 +169,90 @@ def settings_account(request: Request) -> dict[str, object]:
 
 @router.get("/settings/tokens")
 def settings_tokens(request: Request) -> dict[str, object]:
-    _required_user(request)
-    return {"tokens": []}
+    user = _required_user(request, cookie_only=True)
+    return {"tokens": request.app.state.auth_service.list_tokens_for_user(user.username)}
 
 
-@router.post("/settings/tokens")
-def create_settings_token(request: Request) -> dict[str, object]:
-    user = _required_user(request)
-    token = request.app.state.auth_service.create_token_for_user(user)
-    return {"token": {"token": token, "username": user.username}}
+@router.post("/settings/tokens", status_code=201)
+async def create_settings_token(request: Request) -> dict[str, object]:
+    user = _required_user(request, cookie_only=True)
+    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    name = body.get("name") if isinstance(body, dict) else None
+    name = name.strip()[:100] if isinstance(name, str) else ""
+    token_name = name or "CI token"
+    auth_service = request.app.state.auth_service
+    token = auth_service.create_token_for_user(user, token_name)
+    metadata = auth_service.get_token_metadata(token)
+    if metadata is None:
+        raise HTTPException(status_code=500, detail="Failed to create token")
+    return {"token": {**metadata, "token": token}}
 
 
-@router.get("/settings/tokens/{token_id}")
 @router.delete("/settings/tokens/{token_id}")
-def settings_token(token_id: str, request: Request) -> dict[str, object]:
-    _required_user(request)
-    raise HTTPException(status_code=404, detail="Token not found")
+def settings_token(token_id: Annotated[str, Path(pattern=UUID.pattern)], request: Request) -> dict[str, object]:
+    user = _required_user(request, cookie_only=True)
+    if not request.app.state.auth_service.revoke_token_for_user(user.username, token_id):
+        raise HTTPException(status_code=404, detail="Token not found")
+    return {"success": True}
 
 
-@router.get("/settings/devices/{device_id}")
-@router.delete("/settings/devices/{device_id}")
-def settings_device(device_id: str, request: Request) -> dict[str, object]:
-    _required_user(request)
-    raise HTTPException(status_code=404, detail="Device not found")
+@router.patch("/settings/devices/{device_id}")
+async def settings_device(device_id: Annotated[str, Path(pattern=UUID.pattern)], request: Request) -> dict[str, object]:
+    user = _required_user(request, cookie_only=True)
+    try:
+        body = await request.json()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Invalid JSON body") from error
+    if (
+        not isinstance(body, dict)
+        or "name" not in body
+        or (body["name"] is not None and not isinstance(body["name"], str))
+    ):
+        raise HTTPException(status_code=400, detail="Invalid request body")
+    raw_name = body["name"]
+    name = raw_name.strip() or None if isinstance(raw_name, str) else None
+    if name is not None and (
+        len(name) > 120 or any(unicodedata.category(character).startswith("C") for character in name)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid device name")
+    if not request.app.state.submission_store.rename_device(user.username, device_id, name):
+        raise HTTPException(status_code=404, detail="Device not found")
+    return {"success": True, "device": {"id": device_id, "deviceKey": device_id, "displayName": name}}
 
 
 @router.get("/groups")
-def list_groups(request: Request, my: bool = False) -> dict[str, object]:
+def list_groups(
+    request: Request,
+    my: bool = False,
+    page: Annotated[int, Query(ge=1)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict[str, object]:
     user = _user(request)
     if my and user is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    page_number = page
+    page_limit = limit
+    groups = request.app.state.group_service.list_groups(user)
+    if my and user is not None:
+        groups = [group for group in groups if user.username in group.members]
+    total = len(groups)
+    offset = (page_number - 1) * page_limit
+    page_groups = groups[offset : offset + page_limit]
     return {
         "groups": [
-            group_json(group)
-            for group in request.app.state.group_service.list_groups(user)
-            if not my or (user is not None and user.username in group.members)
-        ]
+            {**group_json(group), "role": group.members[user.username][1]}
+            if user is not None and user.username in group.members
+            else group_json(group)
+            for group in page_groups
+        ],
+        "pagination": {
+            "page": page_number,
+            "limit": page_limit,
+            "total": total,
+            "totalPages": (total + page_limit - 1) // page_limit,
+            "hasNext": offset + len(page_groups) < total,
+            "hasPrev": page_number > 1,
+        },
     }
 
 
@@ -173,7 +272,53 @@ def get_group(slug: str, request: Request) -> dict[str, object]:
     group = request.app.state.group_service.get(slug)
     if group is None:
         raise HTTPException(status_code=404, detail="Group not found")
+    user = _user(request)
+    if not group.is_public and (user is None or user.username not in group.members):
+        raise HTTPException(status_code=404, detail="Group not found")
     return _group_payload(group, request)
+
+
+@router.patch("/groups/{slug}")
+async def update_group(slug: str, request: Request) -> dict[str, object]:
+    user = _required_user(request, cookie_only=True)
+    group = request.app.state.group_service.get(slug)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Group not found")
+    membership = group.members.get(user.username)
+    if membership is None or membership[1] == "member":
+        raise HTTPException(status_code=403, detail="Forbidden")
+    try:
+        body = await request.json()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Invalid JSON body") from error
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+    name = body.get("name", group.name)
+    description = body.get("description", group.description)
+    is_public = body.get("isPublic", group.is_public)
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+        raise HTTPException(status_code=400, detail="Group name is invalid")
+    if description is not None and not isinstance(description, str):
+        raise HTTPException(status_code=400, detail="Description must be a string or null")
+    if not isinstance(is_public, bool):
+        raise HTTPException(status_code=400, detail="isPublic must be a boolean")
+    updated = request.app.state.group_service.update(group, name.strip(), description, is_public)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Group not found")
+    return group_json(updated)
+
+
+@router.delete("/groups/{slug}")
+def delete_group(slug: str, request: Request) -> dict[str, bool]:
+    user = _required_user(request, cookie_only=True)
+    group = request.app.state.group_service.get(slug)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Group not found")
+    if group.owner.username != user.username:
+        raise HTTPException(status_code=403, detail="Only the owner can delete this group")
+    if not request.app.state.group_service.delete(group):
+        raise HTTPException(status_code=404, detail="Group not found")
+    return {"success": True}
 
 
 @router.get("/groups/{slug}/members")
@@ -253,13 +398,15 @@ def moderation_candidates(request: Request) -> dict[str, object]:
 
 
 @router.get("/admin/moderation/{username}")
-def moderation_user(username: str, request: Request) -> dict[str, object]:
+def moderation_user(username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request) -> dict[str, object]:
     _required_user(request)
     return {"username": username, "flags": []}
 
 
 @router.get("/admin/reconciliation/census")
-def reconciliation_census(request: Request, candidate_limit: int = Query(50, ge=1, le=500)) -> dict[str, object]:
+def reconciliation_census(
+    request: Request, candidate_limit: Annotated[int, Query(ge=1, le=500)] = 50
+) -> dict[str, object]:
     _required_user(request)
     return {"candidateLimit": candidate_limit, "candidates": [], "total": 0}
 
@@ -297,7 +444,9 @@ def _svg_response(svg: str, status: int = 200) -> Response:
 
 
 @router.get("/badge/{username}/svg")
-def badge(username: str, request: Request, metric: str = "tokens") -> Response:
+def badge(
+    username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request, metric: str = "tokens"
+) -> Response:
     if not USERNAME.fullmatch(username):
         return _svg_response("<svg xmlns='http://www.w3.org/2000/svg'><text>invalid username</text></svg>", 400)
     profile = request.app.state.user_profile_service.get_user_profile(username)
@@ -312,5 +461,5 @@ def badge(username: str, request: Request, metric: str = "tokens") -> Response:
 
 
 @router.get("/embed/{username}/svg")
-def embed(username: str, request: Request) -> Response:
+def embed(username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request) -> Response:
     return badge(username, request)

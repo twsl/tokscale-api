@@ -1,3 +1,4 @@
+from tokscale_api.models.db.api_token_metadata_row import ApiTokenMetadataRow
 from tokscale_api.models.db.api_token_row import ApiTokenRow
 from tokscale_api.models.db.base import Base
 from tokscale_api.models.db.device_authorization_row import DeviceAuthorizationRow
@@ -9,6 +10,7 @@ from tokscale_api.models.db.submission_row import SubmissionRow
 
 __all__ = [
     "ApiTokenRow",
+    "ApiTokenMetadataRow",
     "Base",
     "DeviceAuthorizationRow",
     "GroupInviteRow",

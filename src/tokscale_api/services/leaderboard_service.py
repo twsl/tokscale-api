@@ -30,6 +30,7 @@ class LeaderboardService:
                 LeaderboardEntry(
                     rank=idx,
                     username=agg.username,
+                    user_id=agg.username,
                     avatar_url=user.avatar_url if user else None,
                     total_tokens=agg.total_tokens,
                     total_cost=agg.total_cost,

@@ -1,65 +1,149 @@
-from datetime import date
+from datetime import date, timedelta
 import re
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 
 from tokscale_api.models.responses import (
+    FrontendLeaderboardResponse,
     LeaderboardEntry,
-    LeaderboardResponse,
     ProfileContribution,
-    UserProfileResponse,
+    PublicProfileResponse,
 )
 
 router = APIRouter(prefix="/api", tags=["Analytics"])
 GITHUB_USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
+LEADERBOARD_PERIOD_PATTERN = r"^(all|month|last-month|this_month|week|custom)$"
+PROFILE_PERIOD_PATTERN = r"^(all|month|week|this-month|last-month)$"
+SORT_BY_PATTERN = r"^(tokens|cost)$"
+DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 
 
-@router.get("/leaderboard", response_model=LeaderboardResponse, operation_id="getLeaderboard")
+@router.get("/leaderboard", response_model=FrontendLeaderboardResponse, operation_id="getLeaderboard")
 def get_leaderboard(
     request: Request,
-    period: Annotated[str, Query(pattern="^(all|month|this_month|week)$")] = "all",
-    sort_by: Annotated[str, Query(alias="sortBy", pattern="^(tokens|cost)$")] = "tokens",
+    period: Annotated[str, Query(pattern=LEADERBOARD_PERIOD_PATTERN)] = "all",
+    sort_by: Annotated[str, Query(alias="sortBy", pattern=SORT_BY_PATTERN)] = "tokens",
+    page: Annotated[int, Query(ge=1)] = 1,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> LeaderboardResponse:
+    search: str = "",
+    from_date: Annotated[str | None, Query(alias="from", pattern=DATE_PATTERN)] = None,
+    to_date: Annotated[str | None, Query(alias="to", pattern=DATE_PATTERN)] = None,
+    offset: Annotated[int | None, Query(ge=0)] = None,
+) -> FrontendLeaderboardResponse:
+    period_start = period_end = None
+    if period == "last-month":
+        first_this_month = date.today().replace(day=1)
+        period_end = first_this_month - timedelta(days=1)
+        period_start = period_end.replace(day=1)
+    elif period == "custom":
+        try:
+            period_start = date.fromisoformat(from_date or "")
+            period_end = date.fromisoformat(to_date or "")
+        except ValueError:
+            period_start = period_end = None
+        if period_start is None or period_end is None or period_start > period_end:
+            period = "all"
+            period_start = period_end = None
+
+    requested_offset = offset if offset is not None else (page - 1) * limit
     service = request.app.state.leaderboard_service
-    stats = service.get_leaderboard_stats(period=period)
-    entries = service.get_leaderboard(period=period, sort_by=sort_by, limit=limit, offset=offset)
-    return LeaderboardResponse(
-        stats=stats,
-        entries=entries,
+    stats = service.get_leaderboard_stats(period=period, period_start=period_start, period_end=period_end)
+    entries = service.get_leaderboard(
+        period=period,
+        sort_by=sort_by,
+        limit=1_000_000,
+        offset=0,
+        period_start=period_start,
+        period_end=period_end,
+    )
+    search_value = search.strip().casefold()
+    filtered_entries = [entry for entry in entries if search_value in entry.username.casefold()]
+    page_entries = filtered_entries[requested_offset : requested_offset + limit]
+    users = [
+        {
+            "rank": entry.rank,
+            "userId": entry.user_id or entry.username,
+            "username": entry.username,
+            "displayName": entry.display_name,
+            "avatarUrl": entry.avatar_url,
+            "totalTokens": entry.total_tokens,
+            "totalCost": entry.total_cost,
+        }
+        for entry in page_entries
+    ]
+    total_pages = (len(filtered_entries) + limit - 1) // limit
+    return FrontendLeaderboardResponse(
+        users=users,
+        pagination={
+            "page": requested_offset // limit + 1,
+            "limit": limit,
+            "totalUsers": len(filtered_entries),
+            "totalPages": total_pages,
+            "hasNext": requested_offset + len(page_entries) < len(filtered_entries),
+            "hasPrev": requested_offset > 0,
+        },
+        stats={
+            "rankedUsers": stats.ranked_users,
+            "uniqueUsers": stats.ranked_users,
+            "totalTokens": stats.total_tokens,
+            "totalCost": stats.total_cost,
+        },
         period=period,
         sortBy=sort_by,
+        entries=[
+            {
+                "rank": entry.rank,
+                "username": entry.username,
+                "avatarUrl": entry.avatar_url,
+                "totalTokens": entry.total_tokens,
+                "totalCost": entry.total_cost,
+                "submissionCount": entry.submission_count,
+            }
+            for entry in page_entries
+        ],
         limit=limit,
-        offset=offset,
-        hasMore=len(entries) == limit,
+        offset=requested_offset,
+        hasMore=requested_offset + len(page_entries) < len(filtered_entries),
     )
 
 
 @router.get("/leaderboard/user/{username}", response_model=LeaderboardEntry, operation_id="getUserRank")
 def get_user_rank(
-    username: str,
+    username: Annotated[str, Path(pattern=GITHUB_USERNAME_PATTERN.pattern)],
     request: Request,
-    period: Annotated[str, Query(pattern="^(all|month|this_month|week|custom)$")] = "all",
-    sort_by: Annotated[str, Query(alias="sortBy", pattern="^(tokens|cost)$")] = "tokens",
-    from_date: Annotated[date | None, Query(alias="from")] = None,
-    to_date: Annotated[date | None, Query(alias="to")] = None,
+    period: Annotated[str, Query(pattern=LEADERBOARD_PERIOD_PATTERN)] = "all",
+    sort_by: Annotated[str, Query(alias="sortBy", pattern=SORT_BY_PATTERN)] = "tokens",
+    from_date: Annotated[str | None, Query(alias="from", pattern=DATE_PATTERN)] = None,
+    to_date: Annotated[str | None, Query(alias="to", pattern=DATE_PATTERN)] = None,
 ) -> LeaderboardEntry:
-    if not GITHUB_USERNAME_PATTERN.fullmatch(username):
-        raise HTTPException(status_code=400, detail="Invalid username format")
-    custom_dates = period == "custom" and from_date is not None and to_date is not None and from_date <= to_date
+    custom_dates = False
+    if period == "custom":
+        try:
+            parsed_from = date.fromisoformat(from_date or "")
+            parsed_to = date.fromisoformat(to_date or "")
+            custom_dates = parsed_from <= parsed_to
+        except ValueError:
+            custom_dates = False
     if period == "custom" and not custom_dates:
         period = "all"
-        from_date = None
-        to_date = None
+        period_start = period_end = None
+    elif period == "custom":
+        period_start = parsed_from
+        period_end = parsed_to
+    elif period == "last-month":
+        first_this_month = date.today().replace(day=1)
+        period_end = first_this_month - timedelta(days=1)
+        period_start = period_end.replace(day=1)
+    else:
+        period_start = period_end = None
     service = request.app.state.leaderboard_service
     rank = service.get_user_rank(
         username,
         period=period,
         sort_by=sort_by,
-        period_start=from_date if custom_dates else None,
-        period_end=to_date if custom_dates else None,
+        period_start=period_start,
+        period_end=period_end,
     )
     if rank is None:
         raise HTTPException(status_code=404, detail="User not found or has no submissions")
@@ -68,20 +152,20 @@ def get_user_rank(
         sort_by=sort_by,
         limit=1,
         offset=rank - 1,
-        period_start=from_date if custom_dates else None,
-        period_end=to_date if custom_dates else None,
+        period_start=period_start,
+        period_end=period_end,
     )
     if not entries:
         raise HTTPException(status_code=404, detail="User not found or has no submissions")
     return entries[0]
 
 
-@router.get("/users/{username}", response_model=UserProfileResponse, operation_id="getUserProfile")
+@router.get("/users/{username}", response_model=PublicProfileResponse, operation_id="getUserProfile")
 def get_user_profile(
-    username: str,
+    username: Annotated[str, Path(pattern=GITHUB_USERNAME_PATTERN.pattern)],
     request: Request,
-    period: Annotated[str, Query(pattern="^(all|month|this_month|week)$")] = "all",
-) -> UserProfileResponse:
+    period: Annotated[str, Query(pattern=PROFILE_PERIOD_PATTERN)] = "all",
+) -> PublicProfileResponse:
     service = request.app.state.user_profile_service
     profile = service.get_user_profile(username, period=period)
     if profile is None:
@@ -92,11 +176,185 @@ def get_user_profile(
         ProfileContribution(date=day, tokens=tokens, cost=cost, messages=messages)
         for day, tokens, cost, messages in service.get_user_contributions(username, period=period)
     ]
-    return UserProfileResponse(
+    today = date.today()
+    period_start = period_end = None
+    if period == "month":
+        period_start, period_end = today - timedelta(days=29), today
+    elif period == "week":
+        period_start, period_end = today - timedelta(days=6), today
+    elif period == "this-month":
+        period_start, period_end = today.replace(day=1), today
+    elif period == "last-month":
+        period_end = today.replace(day=1) - timedelta(days=1)
+        period_start = period_end.replace(day=1)
+
+    daily_data: dict[date, dict[str, Any]] = {}
+    payloads = request.app.state.submission_store.get_user_payloads(username)
+    for payload in payloads:
+        for daily in payload.contributions:
+            if period_start is not None and daily.date < period_start:
+                continue
+            if period_end is not None and daily.date > period_end:
+                continue
+            aggregate = daily_data.setdefault(
+                daily.date,
+                {
+                    "tokens": 0,
+                    "cost": 0.0,
+                    "messages": 0,
+                    "timestampMs": None,
+                    "tokenBreakdown": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0},
+                    "clients": {},
+                },
+            )
+            aggregate["tokens"] += daily.totals.tokens
+            aggregate["cost"] += daily.totals.cost
+            aggregate["messages"] += daily.totals.messages
+            if daily.timestamp_ms is not None:
+                aggregate["timestampMs"] = min(
+                    value for value in (aggregate["timestampMs"], daily.timestamp_ms) if value is not None
+                )
+            for output_field, input_field in (
+                ("input", "input"),
+                ("output", "output"),
+                ("cacheRead", "cache_read"),
+                ("cacheWrite", "cache_write"),
+                ("reasoning", "reasoning"),
+            ):
+                aggregate["tokenBreakdown"][output_field] += getattr(daily.token_breakdown, input_field)
+            for source in daily.clients:
+                client = aggregate["clients"].setdefault(
+                    source.client,
+                    {
+                        "tokens": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0},
+                        "cost": 0.0,
+                        "messages": 0,
+                        "models": {},
+                    },
+                )
+                model = client["models"].setdefault(
+                    source.model_id,
+                    {
+                        "tokens": 0,
+                        "cost": 0.0,
+                        "input": 0,
+                        "output": 0,
+                        "cacheRead": 0,
+                        "cacheWrite": 0,
+                        "reasoning": 0,
+                        "messages": 0,
+                    },
+                )
+                for output_field, input_field in (
+                    ("input", "input"),
+                    ("output", "output"),
+                    ("cacheRead", "cache_read"),
+                    ("cacheWrite", "cache_write"),
+                    ("reasoning", "reasoning"),
+                ):
+                    value = getattr(source.tokens, input_field)
+                    client["tokens"][output_field] += value
+                    model[output_field] += value
+                    if output_field != "reasoning":
+                        continue
+                model["tokens"] += sum(
+                    getattr(source.tokens, field)
+                    for field in ("input", "output", "cache_read", "cache_write", "reasoning")
+                )
+                model["cost"] += source.cost
+                model["messages"] += source.messages
+                client["cost"] += source.cost
+                client["messages"] += source.messages
+
+    graph_contributions: list[dict[str, Any]] = []
+    model_totals: dict[str, dict[str, float | int]] = {}
+    for contribution_date, aggregate in sorted(daily_data.items()):
+        clients = []
+        for client_name, client_data in aggregate["clients"].items():
+            model_entries = client_data["models"]
+            clients.append(
+                {
+                    "client": client_name,
+                    "modelId": next(iter(model_entries), ""),
+                    "models": model_entries,
+                    "tokens": client_data["tokens"],
+                    "cost": client_data["cost"],
+                    "messages": client_data["messages"],
+                }
+            )
+            for model_name, model_data in model_entries.items():
+                totals = model_totals.setdefault(model_name, {"tokens": 0, "cost": 0.0})
+                totals["tokens"] += model_data["tokens"]
+                totals["cost"] += model_data["cost"]
+        graph_contributions.append(
+            {
+                "date": contribution_date,
+                "timestampMs": aggregate["timestampMs"],
+                "totals": {"tokens": aggregate["tokens"], "cost": aggregate["cost"], "messages": aggregate["messages"]},
+                "intensity": 0,
+                "tokenBreakdown": aggregate["tokenBreakdown"],
+                "clients": clients,
+            }
+        )
+
+    total_model_cost = sum(model["cost"] for name, model in model_totals.items() if name != "<synthetic>")
+    model_usage = [
+        {
+            "model": name,
+            "tokens": values["tokens"],
+            "cost": values["cost"],
+            "percentage": values["cost"] / total_model_cost * 100 if total_model_cost else 0,
+        }
+        for name, values in sorted(model_totals.items(), key=lambda item: (-item[1]["cost"], -item[1]["tokens"]))
+        if name != "<synthetic>"
+    ]
+    dates: list[date] = list(daily_data)
+    date_range = {"start": min(dates), "end": max(dates)} if dates else {"start": None, "end": None}
+    token_mix = service.get_user_token_mix(username, period=period)
+    total_tokens = sum(int(aggregate["tokens"]) for aggregate in daily_data.values())
+    total_cost = sum(float(aggregate["cost"]) for aggregate in daily_data.values())
+    total_active_days = sum(aggregate["tokens"] > 0 or aggregate["cost"] > 0 for aggregate in daily_data.values())
+    latest_submission = profile.last_submission_at
+    rank = request.app.state.leaderboard_service.get_user_rank(username, period=period)
+    session_count = sum(payload.time_metrics.session_count for payload in payloads if payload.time_metrics is not None)
+    return PublicProfileResponse(
+        user={
+            "id": username,
+            "username": username,
+            "displayName": None,
+            "avatarUrl": profile.avatar_url,
+            "createdAt": None,
+            "rank": rank,
+            "rankDateRange": date_range if period != "all" else None,
+        },
+        stats={
+            "totalTokens": total_tokens,
+            "totalCost": total_cost,
+            "inputTokens": token_mix.input_tokens,
+            "outputTokens": token_mix.output_tokens,
+            "cacheReadTokens": token_mix.cache_read_tokens,
+            "cacheWriteTokens": token_mix.cache_write_tokens,
+            "reasoningTokens": token_mix.reasoning_tokens,
+            "submissionCount": profile.submission_count,
+            "activeDays": total_active_days,
+            "sessionCount": session_count if period == "all" else 0,
+        },
+        dateRange=date_range,
+        chartRange=date_range,
+        period=period,
+        updatedAt=latest_submission,
+        submissionFreshness=None,
+        clients=sorted(
+            {str(client["client"]) for contribution in graph_contributions for client in contribution["clients"]}
+        ),
+        models=sorted(model_totals),
+        mcpServers=sorted({server for payload in payloads for server in (payload.mcp_servers or [])}),
+        hasBackfill=any((payload.provenance or {}).get("origin") == "backfill" for payload in payloads),
+        modelUsage=model_usage,
+        contributions=graph_contributions,
         profile=profile,
-        contributions=contributions,
-        tokenMix=service.get_user_token_mix(username, period=period),
+        legacyContributions=contributions,
+        tokenMix=token_mix,
         usage=service.get_user_usage_over_time(username, period=period),
         devices=service.get_user_devices(username, period=period),
-        period=period,
     )

@@ -70,8 +70,17 @@ class AuthService:
             raise DeviceCodeError("Invalid or expired device code")
         self._device_authorizations.approve(device_code, user)
 
-    def create_token_for_user(self, user: UserIdentity) -> str:
-        return self._token_store.issue(user)
+    def create_token_for_user(self, user: UserIdentity, name: str = "CI token") -> str:
+        return self._token_store.issue(user, name)
+
+    def get_token_metadata(self, token: str) -> dict[str, str | datetime | None] | None:
+        return self._token_store.get_metadata(token)
+
+    def list_tokens_for_user(self, username: str) -> list[dict[str, str | datetime | None]]:
+        return self._token_store.list_for_user(username)
+
+    def revoke_token_for_user(self, username: str, token_id: str) -> bool:
+        return self._token_store.revoke_for_user(username, token_id)
 
     def validate_token(self, token: str) -> TokenValidationResponse:
         user = self.authenticate_token(token)

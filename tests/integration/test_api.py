@@ -338,6 +338,100 @@ def test_submission_idempotency_persists_between_apps(settings: Settings, author
     assert repeated.json() == first.json()
 
 
+def test_submission_merges_by_device_and_preserves_user_totals(
+    client: TestClient, authorization_header: dict[str, str]
+) -> None:
+    first_payload = {**submission_payload(), "device": {"id": "device-one", "name": "Laptop"}}
+    first = client.post("/api/submit", json=first_payload, headers=authorization_header)
+
+    bounded_rescan = dict(first_payload)
+    bounded_meta = cast(dict[str, object], first_payload["meta"])
+    bounded_rescan["meta"] = {**bounded_meta, "generatedAt": "2024-01-16T10:30:00Z"}
+    bounded_rescan["scanScope"] = {"fullHistory": False, "parserVersions": {"claude": 1}}
+    repeated = client.post("/api/submit", json=bounded_rescan, headers=authorization_header)
+    second_device = client.post(
+        "/api/submit",
+        json={**first_payload, "device": {"id": "device-two", "name": "Desktop"}},
+        headers=authorization_header,
+    )
+
+    assert first.status_code == repeated.status_code == second_device.status_code == 200
+    assert first.json()["submissionId"] == repeated.json()["submissionId"]
+    assert repeated.json()["mode"] == "merge"
+    assert repeated.json()["metrics"]["totalTokens"] == 50000
+    assert second_device.json()["submissionId"] != first.json()["submissionId"]
+    assert second_device.json()["metrics"]["totalTokens"] == 100000
+
+
+def test_settings_token_lifecycle(client: TestClient) -> None:
+    client.cookies.set("auth_token", "tt_test_token")
+    created = client.post("/api/settings/tokens", json={"name": "My CLI"})
+
+    assert created.status_code == 201
+    token = created.json()["token"]
+    assert token["name"] == "My CLI"
+    assert token["token"].startswith("tt_")
+    assert token["id"]
+
+    listed = client.get("/api/settings/tokens")
+    assert listed.status_code == 200
+    assert listed.json()["tokens"] == [{key: value for key, value in token.items() if key != "token"}]
+
+    revoked = client.delete(f"/api/settings/tokens/{token['id']}")
+    assert revoked.status_code == 200
+    assert revoked.json() == {"success": True}
+    assert client.get("/api/auth/token", headers={"Authorization": f"Bearer {token['token']}"}).status_code == 401
+
+
+def test_settings_device_can_be_renamed(client: TestClient, authorization_header: dict[str, str]) -> None:
+    device_id = "123e4567-e89b-12d3-a456-426614174000"
+    payload = {**submission_payload(), "device": {"id": device_id, "name": "Old name"}}
+    client.post("/api/submit", json=payload, headers=authorization_header)
+    client.cookies.set("auth_token", "tt_test_token")
+
+    response = client.patch(f"/api/settings/devices/{device_id}", json={"name": "Workstation"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "success": True,
+        "device": {"id": device_id, "deviceKey": device_id, "displayName": "Workstation"},
+    }
+    devices = client.get("/api/users/alice/devices").json()["devices"]
+    assert devices[0]["deviceName"] == "Workstation"
+
+
+def test_group_list_detail_update_and_delete_match_frontend_contract(client: TestClient) -> None:
+    client.cookies.set("auth_token", "tt_test_token")
+    created = client.post("/api/groups", json={"name": "Dev Group"})
+    assert created.status_code == 201
+    slug = created.json()["slug"]
+
+    listed = client.get("/api/groups?page=1&limit=1")
+    assert listed.json()["pagination"] == {
+        "page": 1,
+        "limit": 1,
+        "total": 1,
+        "totalPages": 1,
+        "hasNext": False,
+        "hasPrev": False,
+    }
+    updated = client.patch(
+        f"/api/groups/{slug}",
+        json={"name": "Updated Group", "description": "Updated", "isPublic": False},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["slug"] == "updated-group"
+    assert updated.json()["description"] == "Updated"
+    detail = client.get("/api/groups/updated-group")
+    assert detail.json()["membership"] == {"role": "owner"}
+    assert detail.json()["memberCount"] == 1
+
+    deleted = client.delete("/api/groups/updated-group")
+    assert deleted.status_code == 200
+    assert deleted.json() == {"success": True}
+    assert client.get("/api/groups/updated-group").status_code == 404
+
+
 def test_submission_reports_invalid_date_range(client: TestClient, authorization_header: dict[str, str]) -> None:
     response = client.post("/api/submit", json=submission_payload(end="2023-12-31"), headers=authorization_header)
 
@@ -365,6 +459,43 @@ def test_openapi_exposes_the_specified_contract(client: TestClient) -> None:
     assert schema["paths"]["/api/submit"]["post"]["operationId"] == "submitUsage"
     assert schema["paths"]["/api/auth/token"]["get"]["security"] == [{"bearerAuth": []}]
     assert schema["components"]["schemas"]["DeviceAuthRequest"]["properties"]["deviceName"]["maxLength"] == 120
+    assert schema["paths"]["/api/leaderboard"]["get"]["responses"]["200"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/FrontendLeaderboardResponse")
+    assert schema["paths"]["/api/users/{username}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/PublicProfileResponse")
+    leaderboard_parameters = {
+        parameter["name"]: parameter["schema"] for parameter in schema["paths"]["/api/leaderboard"]["get"]["parameters"]
+    }
+    assert leaderboard_parameters["period"]["pattern"] == "^(all|month|last-month|this_month|week|custom)$"
+    assert leaderboard_parameters["sortBy"]["pattern"] == "^(tokens|cost)$"
+    assert leaderboard_parameters["page"]["minimum"] == 1
+    assert leaderboard_parameters["limit"]["minimum"] == 1
+    assert leaderboard_parameters["limit"]["maximum"] == 100
+    assert leaderboard_parameters["from"]["anyOf"][0]["pattern"] == r"^\d{4}-\d{2}-\d{2}$"
+    group_parameters = {
+        parameter["name"]: parameter["schema"] for parameter in schema["paths"]["/api/groups"]["get"]["parameters"]
+    }
+    assert group_parameters["page"]["minimum"] == 1
+    assert group_parameters["limit"]["maximum"] == 100
+    username_parameters = {
+        parameter["name"]: parameter["schema"]
+        for parameter in schema["paths"]["/api/users/{username}/devices"]["get"]["parameters"]
+    }
+    assert username_parameters["username"]["pattern"] == r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+    device_parameters = {
+        parameter["name"]: parameter["schema"]
+        for parameter in schema["paths"]["/api/settings/devices/{device_id}"]["patch"]["parameters"]
+    }
+    assert (
+        device_parameters["device_id"]["pattern"] == r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    )
+    badge_parameters = {
+        parameter["name"]: parameter["schema"]
+        for parameter in schema["paths"]["/api/badge/{username}/svg"]["get"]["parameters"]
+    }
+    assert badge_parameters["username"]["pattern"] == r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
 
 
 def test_public_analytics_endpoints_return_validated_envelopes(
@@ -382,7 +513,52 @@ def test_public_analytics_endpoints_return_validated_envelopes(
     assert leaderboard.json()["hasMore"] is False
     assert profile.status_code == 200
     assert profile.json()["profile"]["username"] == "alice"
-    assert profile.json()["contributions"][0]["tokens"] == 50000
+    assert profile.json()["legacyContributions"][0]["tokens"] == 50000
+    assert profile.json()["user"]["username"] == "alice"
+    assert profile.json()["stats"]["totalTokens"] == 50000
+    assert profile.json()["contributions"][0]["totals"]["tokens"] == 50000
+
+
+def test_leaderboard_supports_frontend_envelope_and_custom_period(
+    client: TestClient, authorization_header: dict[str, str]
+) -> None:
+    client.post("/api/submit", json=submission_payload(), headers=authorization_header)
+
+    response = client.get("/api/leaderboard?period=custom&from=2024-01-15&to=2024-01-15&page=1&limit=10&search=ali")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["users"][0]["username"] == "alice"
+    assert body["users"][0]["userId"] == "alice"
+    assert body["pagination"] == {
+        "page": 1,
+        "limit": 10,
+        "totalUsers": 1,
+        "totalPages": 1,
+        "hasNext": False,
+        "hasPrev": False,
+    }
+    assert body["stats"]["uniqueUsers"] == 1
+    assert body["entries"][0]["totalTokens"] == 50000
+
+
+def test_me_stats_returns_real_daily_token_breakdown(client: TestClient, authorization_header: dict[str, str]) -> None:
+    client.post("/api/submit", json=submission_payload(), headers=authorization_header)
+
+    response = client.get("/api/me/stats", headers=authorization_header)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["totalTokens"] == 50000
+    assert body["days"] == [
+        {"date": "2024-01-15", "tokens": 50000, "inputTokens": 30000, "outputTokens": 20000, "cost": 1.5}
+    ]
+    assert body["lastSubmittedAt"] == "2024-01-15T10:30:00Z"
+    assert body["devices"][0] == {
+        "id": "legacy",
+        "displayName": "Legacy submissions",
+        "lastSubmittedAt": "2024-01-15T10:30:00Z",
+    }
 
 
 def test_user_rank_endpoint_returns_rank_and_validates_username(client: TestClient) -> None:

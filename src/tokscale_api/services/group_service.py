@@ -85,6 +85,58 @@ class GroupService:
                 return self._load_group(session, row) if row is not None else None
         return self._groups.get(slug)
 
+    def update(self, group: Group, name: str, description: str | None, is_public: bool) -> Group | None:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                row = session.get(GroupRow, group.id)
+                if row is None:
+                    return None
+                if name != row.name:
+                    slug_base = "-".join(name.lower().split()) or "group"
+                    slug = slug_base
+                    suffix = 2
+                    while (
+                        session.execute(
+                            select(GroupRow).where(GroupRow.slug == slug, GroupRow.id != row.id)
+                        ).scalar_one_or_none()
+                        is not None
+                    ):
+                        slug = f"{slug_base}-{suffix}"
+                        suffix += 1
+                    row.slug = slug
+                row.name = name
+                row.description = description
+                row.is_public = is_public
+                session.commit()
+                return self._load_group(session, row)
+        old_slug = group.slug
+        slug_base = "-".join(name.lower().split()) or "group"
+        slug = slug_base
+        suffix = 2
+        while slug in self._groups and slug != old_slug:
+            slug = f"{slug_base}-{suffix}"
+            suffix += 1
+        self._groups.pop(old_slug, None)
+        group.name = name
+        group.slug = slug
+        group.description = description
+        group.is_public = is_public
+        self._groups[slug] = group
+        return group
+
+    def delete(self, group: Group) -> bool:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                row = session.get(GroupRow, group.id)
+                if row is None:
+                    return False
+                session.execute(delete(GroupInviteRow).where(GroupInviteRow.group_id == group.id))
+                session.execute(delete(GroupMemberRow).where(GroupMemberRow.group_id == group.id))
+                session.delete(row)
+                session.commit()
+                return True
+        return self._groups.pop(group.slug, None) is not None
+
     def member(self, group: Group, username: str) -> tuple[UserIdentity, str] | None:
         return group.members.get(username)
 
@@ -216,7 +268,13 @@ def group_json(group: Group) -> dict[str, object]:
         "name": group.name,
         "slug": group.slug,
         "description": group.description,
+        "avatarUrl": None,
         "isPublic": group.is_public,
+        "timeZone": "UTC",
+        "weekStartsOn": 1,
+        "createdBy": group.owner.username,
+        "createdAt": None,
+        "updatedAt": None,
         "owner": {"username": group.owner.username, "avatarUrl": group.owner.avatar_url},
         "memberCount": len(group.members),
     }

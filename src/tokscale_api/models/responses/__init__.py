@@ -1,4 +1,10 @@
-from tokscale_api.models.responses.analytics import LeaderboardResponse, ProfileContribution, UserProfileResponse
+from tokscale_api.models.responses.analytics import (
+    FrontendLeaderboardResponse,
+    LeaderboardResponse,
+    ProfileContribution,
+    PublicProfileResponse,
+    UserProfileResponse,
+)
 from tokscale_api.models.responses.device_auth_response import DeviceAuthResponse
 from tokscale_api.models.responses.device_poll_response import DevicePollResponse
 from tokscale_api.models.responses.error_response import ErrorResponse
@@ -16,6 +22,7 @@ __all__ = [
     "DevicePollResponse",
     "DeviceStats",
     "ErrorResponse",
+    "FrontendLeaderboardResponse",
     "LeaderboardResponse",
     "LeaderboardEntry",
     "LeaderboardStats",
@@ -23,6 +30,7 @@ __all__ = [
     "SubmitMetrics",
     "SubmitResponse",
     "ProfileContribution",
+    "PublicProfileResponse",
     "TokenMix",
     "TokenValidationResponse",
     "UsageOverTime",

@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
@@ -8,7 +9,14 @@ from sqlalchemy import func, select
 from tokscale_api.core.database import SessionFactory, utc_now
 from tokscale_api.models.db import SubmissionRow
 from tokscale_api.models.exceptions import SubmissionValidationError
-from tokscale_api.models.requests import SourceContribution, TokenBreakdown, TokenContributionData
+from tokscale_api.models.requests import (
+    DailyContribution,
+    DateRange,
+    SourceContribution,
+    TokenBreakdown,
+    TokenContributionData,
+    YearSummary,
+)
 from tokscale_api.models.responses import SubmitMetrics, SubmitResponse
 from tokscale_api.models.user_identity import UserIdentity
 
@@ -29,6 +37,7 @@ class SubmissionStore:
         self._payload_adapter = TypeAdapter(TokenContributionData)
         self._response_adapter = TypeAdapter(SubmitResponse)
         self._submissions: dict[str, SubmitResponse] = {}
+        self._payloads: dict[str, TokenContributionData] = {}
 
     def get(self, submission_id: str) -> SubmitResponse | None:
         if self._session_factory is not None:
@@ -39,11 +48,21 @@ class SubmissionStore:
                 return self._response_adapter.validate_json(row.response_json)
         return self._submissions.get(submission_id)
 
+    def get_payload(self, submission_id: str) -> TokenContributionData | None:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                row = session.get(SubmissionRow, submission_id)
+                if row is None:
+                    return None
+                return self._payload_adapter.validate_json(row.payload_json)
+        return self._payloads.get(submission_id)
+
     def add(self, user: UserIdentity, payload: TokenContributionData, response: SubmitResponse) -> None:
         if response.submission_id is None:
             return
         if self._session_factory is not None:
             with self._session_factory() as session:
+                existing = session.get(SubmissionRow, response.submission_id)
                 session.merge(
                     SubmissionRow(
                         submission_id=response.submission_id,
@@ -52,12 +71,13 @@ class SubmissionStore:
                         response_json=self._response_adapter.dump_json(response, by_alias=True).decode(),
                         total_tokens=payload.summary.total_tokens,
                         total_cost=payload.summary.total_cost,
-                        created_at=utc_now(),
+                        created_at=existing.created_at if existing is not None else utc_now(),
                     )
                 )
                 session.commit()
             return
         self._submissions[response.submission_id] = response
+        self._payloads[response.submission_id] = payload
 
     def get_all_usernames(self) -> list[str]:
         if self._session_factory is not None:
@@ -89,7 +109,11 @@ class SubmissionStore:
                 )
                 rows = session.execute(stmt).scalars().all()
                 return [self._payload_adapter.validate_json(row.payload_json) for row in rows]
-        return []
+        return [
+            payload
+            for submission_id, payload in self._payloads.items()
+            if self._submissions[submission_id].username == username
+        ]
 
     def get_all_payloads(self) -> list[TokenContributionData]:
         if self._session_factory is not None:
@@ -97,7 +121,32 @@ class SubmissionStore:
                 stmt = select(SubmissionRow).order_by(SubmissionRow.created_at.desc())
                 rows = session.execute(stmt).scalars().all()
                 return [self._payload_adapter.validate_json(row.payload_json) for row in rows]
-        return []
+        return list(self._payloads.values())
+
+    def rename_device(self, username: str, device_id: str, name: str | None) -> bool:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                rows = session.execute(select(SubmissionRow).where(SubmissionRow.username == username)).scalars()
+                updated = False
+                for row in rows:
+                    payload = self._payload_adapter.validate_json(row.payload_json)
+                    if payload.device is None or payload.device.id != device_id:
+                        continue
+                    payload.device.name = name
+                    row.payload_json = self._payload_adapter.dump_json(payload, by_alias=True).decode()
+                    updated = True
+                if updated:
+                    session.commit()
+                return updated
+        updated = False
+        for submission_id, payload in self._payloads.items():
+            if self._submissions[submission_id].username != username:
+                continue
+            if payload.device is None or payload.device.id != device_id:
+                continue
+            payload.device.name = name
+            updated = True
+        return updated
 
     def delete_user_data(self, username: str) -> int:
         if self._session_factory is not None:
@@ -113,6 +162,7 @@ class SubmissionStore:
         ]
         for submission_id in submission_ids:
             del self._submissions[submission_id]
+            del self._payloads[submission_id]
         return len(submission_ids)
 
     def get_leaderboard_data(
@@ -242,22 +292,29 @@ class SubmissionService:
         self._validate_date_ranges(payload)
         submission_id = self._submission_id(user, payload)
         existing = self._store.get(submission_id)
-        if existing is not None:
-            return existing
+        existing_payload = self._store.get_payload(submission_id) if existing is not None else None
+        mode = "create"
+        if existing is not None and existing_payload is not None:
+            if self._payload_adapter.dump_json(existing_payload, by_alias=True) == self._payload_adapter.dump_json(
+                payload, by_alias=True
+            ):
+                return existing
+            merged_payload = self._merge_payload(existing_payload, payload)
+            if self._payload_adapter.dump_json(merged_payload, by_alias=True) == self._payload_adapter.dump_json(
+                existing_payload, by_alias=True
+            ):
+                return existing
+            payload = merged_payload
+            mode = "merge"
 
         response = SubmitResponse(
             submission_id=submission_id,
             username=user.username,
-            metrics=SubmitMetrics(
-                total_tokens=payload.summary.total_tokens,
-                total_cost=payload.summary.total_cost,
-                active_days=sum(contribution.totals.messages > 0 for contribution in payload.contributions),
-                sources=sorted(
-                    {source.client for contribution in payload.contributions for source in contribution.clients}
-                ),
-            ),
+            mode=mode,
             warnings=self._warnings(payload),
         )
+        self._store.add(user, payload, response)
+        response.metrics = self._user_metrics(user.username, payload)
         self._store.add(user, payload, response)
         return response
 
@@ -273,9 +330,150 @@ class SubmissionService:
             raise SubmissionValidationError(details)
 
     def _submission_id(self, user: UserIdentity, payload: TokenContributionData) -> str:
-        encoded = self._payload_adapter.dump_json(payload, by_alias=True)
-        digest = sha256(user.username.encode() + b":" + encoded).hexdigest()[:16]
+        device_id = payload.device.id if payload.device is not None else "legacy"
+        encoded = f"{user.username}:{device_id}".encode()
+        digest = sha256(encoded).hexdigest()[:16]
         return f"sub_{digest}"
+
+    def _merge_payload(self, existing: TokenContributionData, incoming: TokenContributionData) -> TokenContributionData:
+        merged = deepcopy(existing)
+        scan_scope = incoming.scan_scope or {}
+        full_history_clients = set(scan_scope.get("fullHistoryClients", []))
+        if scan_scope.get("fullHistory") and not full_history_clients:
+            full_history_clients = set((scan_scope.get("parserVersions") or {}).keys())
+
+        days = {contribution.date: contribution for contribution in merged.contributions}
+        for incoming_day in incoming.contributions:
+            existing_day = days.get(incoming_day.date)
+            if existing_day is None:
+                days[incoming_day.date] = deepcopy(incoming_day)
+                continue
+            days[incoming_day.date] = self._merge_day(existing_day, incoming_day, full_history_clients)
+
+        merged.contributions = [days[day] for day in sorted(days)]
+        merged.meta.generated_at = incoming.meta.generated_at
+        merged.meta.date_range = DateRange(
+            start=min(merged.meta.date_range.start, incoming.meta.date_range.start),
+            end=max(merged.meta.date_range.end, incoming.meta.date_range.end),
+        )
+        if incoming.device is not None:
+            merged.device = deepcopy(incoming.device)
+        if incoming.time_metrics is not None:
+            if merged.time_metrics is None:
+                merged.time_metrics = deepcopy(incoming.time_metrics)
+            else:
+                for field in (
+                    "total_active_time_ms",
+                    "longest_continuous_ms",
+                    "max_concurrent_sessions",
+                    "session_count",
+                ):
+                    setattr(
+                        merged.time_metrics,
+                        field,
+                        max(getattr(merged.time_metrics, field), getattr(incoming.time_metrics, field)),
+                    )
+        merged.mcp_servers = sorted(set(merged.mcp_servers or []) | set(incoming.mcp_servers or [])) or None
+        merged.scan_scope = deepcopy(incoming.scan_scope)
+        merged.provenance = deepcopy(incoming.provenance or merged.provenance)
+        self._refresh_summary(merged)
+        return merged
+
+    def _merge_day(
+        self,
+        existing: DailyContribution,
+        incoming: DailyContribution,
+        full_history_clients: set[str],
+    ) -> DailyContribution:
+        merged = deepcopy(existing)
+        source_map = {
+            (source.client, source.model_id, source.provider_id): source
+            for source in merged.clients
+            if source.client not in full_history_clients
+        }
+        for source in incoming.clients:
+            key = (source.client, source.model_id, source.provider_id)
+            old_source = source_map.get(key)
+            if old_source is None:
+                source_map[key] = deepcopy(source)
+                continue
+            for field in ("input", "output", "cache_read", "cache_write", "reasoning"):
+                setattr(old_source.tokens, field, max(getattr(old_source.tokens, field), getattr(source.tokens, field)))
+            old_source.cost = max(old_source.cost, source.cost)
+            old_source.messages = max(old_source.messages, source.messages)
+            old_source.provenance = deepcopy(source.provenance or old_source.provenance)
+
+        merged.clients = list(source_map.values())
+        merged.timestamp_ms = (
+            min(value for value in (merged.timestamp_ms, incoming.timestamp_ms) if value is not None)
+            if merged.timestamp_ms is not None or incoming.timestamp_ms is not None
+            else None
+        )
+        merged.active_time_ms = (
+            max(value for value in (merged.active_time_ms, incoming.active_time_ms) if value is not None)
+            if merged.active_time_ms is not None or incoming.active_time_ms is not None
+            else None
+        )
+        if incoming.totals.cost_is_complete is False or merged.totals.cost_is_complete is False:
+            merged.totals.cost_is_complete = False
+        elif incoming.totals.cost_is_complete is not None:
+            merged.totals.cost_is_complete = incoming.totals.cost_is_complete
+
+        if merged.clients:
+            totals = dict.fromkeys(("input", "output", "cache_read", "cache_write", "reasoning"), 0)
+            for source in merged.clients:
+                for field in totals:
+                    totals[field] += getattr(source.tokens, field)
+            merged.token_breakdown = TokenBreakdown(**totals)
+            merged.totals.tokens = sum(totals.values())
+            merged.totals.cost = sum(source.cost for source in merged.clients)
+            merged.totals.messages = sum(source.messages for source in merged.clients)
+        return merged
+
+    @staticmethod
+    def _refresh_summary(payload: TokenContributionData) -> None:
+        summary = payload.summary
+        contributions = payload.contributions
+        summary.total_tokens = sum(day.totals.tokens for day in contributions)
+        summary.total_cost = sum(day.totals.cost for day in contributions)
+        summary.total_days = len(contributions)
+        summary.active_days = sum(day.totals.tokens > 0 or day.totals.cost > 0 for day in contributions)
+        summary.average_per_day = summary.total_tokens / summary.total_days if summary.total_days else 0
+        summary.max_cost_in_single_day = max((day.totals.cost for day in contributions), default=0)
+        summary.clients = sorted({source.client for day in contributions for source in day.clients})
+        summary.models = sorted({source.model_id for day in contributions for source in day.clients})
+        years: dict[int, list[DailyContribution]] = {}
+        for contribution in contributions:
+            years.setdefault(contribution.date.year, []).append(contribution)
+        payload.years = [
+            YearSummary(
+                year=str(year),
+                total_tokens=sum(day.totals.tokens for day in year_days),
+                total_cost=sum(day.totals.cost for day in year_days),
+                range=DateRange(start=min(day.date for day in year_days), end=max(day.date for day in year_days)),
+            )
+            for year, year_days in sorted(years.items())
+        ]
+
+    def _user_metrics(self, username: str, current: TokenContributionData) -> SubmitMetrics:
+        user = UserIdentity(username=username)
+        current_id = self._submission_id(user, current)
+        payloads = [
+            payload
+            for payload in self._store.get_user_payloads(username)
+            if self._submission_id(user, payload) != current_id
+        ]
+        payloads.append(current)
+        days = [day for payload in payloads for day in payload.contributions]
+        dates = [day.date for day in days]
+        return SubmitMetrics(
+            total_tokens=sum(payload.summary.total_tokens for payload in payloads),
+            total_cost=sum(payload.summary.total_cost for payload in payloads),
+            active_days=len({day.date for day in days if day.totals.tokens > 0 or day.totals.cost > 0}),
+            clients=sorted({source.client for day in days for source in day.clients}),
+            sources=sorted({source.client for day in days for source in day.clients}),
+            date_range=DateRange(start=min(dates), end=max(dates)) if dates else None,
+        )
 
     @staticmethod
     def _warnings(payload: TokenContributionData) -> list[str]:

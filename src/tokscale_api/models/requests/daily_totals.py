@@ -11,3 +11,4 @@ class DailyTotals:
     tokens: Annotated[int, Field(json_schema_extra={"format": "int64"})]
     cost: Annotated[float, Field(json_schema_extra={"format": "double"})]
     messages: int
+    cost_is_complete: bool | None = Field(default=None, alias="costIsComplete")

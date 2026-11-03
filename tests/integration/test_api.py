@@ -1,12 +1,18 @@
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
 from tokscale_api.app import create_app
 from tokscale_api.core import Settings, UserIdentity
+
+
+def _fastapi_app(client: TestClient) -> FastAPI:
+    return cast(FastAPI, client.app)
 
 
 def test_create_app_requires_oauth_by_default() -> None:
@@ -85,8 +91,8 @@ def test_device_authorization_lifecycle(client: TestClient) -> None:
     device_code = initiated.json()["deviceCode"]
     assert client.post("/api/auth/device/poll", json={"deviceCode": device_code}).json() == {"status": "pending"}
 
-    client.app.state.auth_service.approve_device_authorization(
-        device_code, client.app.state.auth_service.authenticate_token("tt_test_token")
+    _fastapi_app(client).state.auth_service.approve_device_authorization(
+        device_code, _fastapi_app(client).state.auth_service.authenticate_token("tt_test_token")
     )
     completed = client.post("/api/auth/device/poll", json={"deviceCode": device_code})
 
@@ -154,7 +160,7 @@ def test_oauth_approves_device_authorization(mocker) -> None:
         start_response = oauth_client.get(verification_url, follow_redirects=False)
         query = parse_qs(urlparse(start_response.headers["location"]).query)
         user_from_code = mocker.patch.object(
-            oauth_client.app.state.oauth_service._oauth_client,
+            _fastapi_app(oauth_client).state.oauth_service._oauth_client,
             "user_from_code",
             new=AsyncMock(return_value=UserIdentity(username="octocat", avatar_url="https://example.com/octocat.png")),
         )
@@ -202,7 +208,7 @@ def test_oauth_direct_login(mocker, settings: Settings) -> None:
         query = parse_qs(urlparse(start_response.headers["location"]).query)
 
         user_from_code = mocker.patch.object(
-            client.app.state.oauth_service._oauth_client,
+            _fastapi_app(client).state.oauth_service._oauth_client,
             "user_from_code",
             new=AsyncMock(return_value=UserIdentity(username="octocat", avatar_url="https://example.com/octocat.png")),
         )
@@ -252,7 +258,7 @@ def test_oauth_authorization_persists_between_apps(mocker, settings: Settings) -
 
     with TestClient(create_app(settings=oauth_settings)) as second_client:
         user_from_code = mocker.patch.object(
-            second_client.app.state.oauth_service._oauth_client,
+            _fastapi_app(second_client).state.oauth_service._oauth_client,
             "user_from_code",
             new=AsyncMock(return_value=UserIdentity(username="octocat", avatar_url="https://example.com/octocat.png")),
         )
@@ -301,8 +307,8 @@ def test_token_and_device_authorization_persist_between_apps(
     with TestClient(create_app(settings=settings)) as first_client:
         initiated = first_client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
         device_code = initiated.json()["deviceCode"]
-        first_client.app.state.auth_service.approve_device_authorization(
-            device_code, first_client.app.state.auth_service.authenticate_token("tt_test_token")
+        _fastapi_app(first_client).state.auth_service.approve_device_authorization(
+            device_code, _fastapi_app(first_client).state.auth_service.authenticate_token("tt_test_token")
         )
 
     with TestClient(create_app(settings=settings)) as second_client:
@@ -341,7 +347,7 @@ def test_submission_reports_invalid_date_range(client: TestClient, authorization
 
 
 def test_openapi_exposes_the_specified_contract(client: TestClient) -> None:
-    schema = client.app.openapi()
+    schema = _fastapi_app(client).openapi()
 
     assert schema["openapi"] == "3.1.0"
     expected_paths = {
@@ -548,7 +554,7 @@ def test_device_authorization_expires_after_ttl(client: TestClient) -> None:
     initiated = client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
     device_code = initiated.json()["deviceCode"]
 
-    store = client.app.state.auth_service.device_authorizations
+    store = _fastapi_app(client).state.auth_service.device_authorizations
     authorization = store.get(device_code)
     authorization.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     store.add(authorization)
@@ -563,8 +569,8 @@ def test_device_authorization_poll_returns_same_token_on_repeated_polls(client: 
     """Test that repeated polls (as the CLI does while waiting) don't reissue a new token each time."""
     initiated = client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
     device_code = initiated.json()["deviceCode"]
-    client.app.state.auth_service.approve_device_authorization(
-        device_code, client.app.state.auth_service.authenticate_token("tt_test_token")
+    _fastapi_app(client).state.auth_service.approve_device_authorization(
+        device_code, _fastapi_app(client).state.auth_service.authenticate_token("tt_test_token")
     )
 
     first = client.post("/api/auth/device/poll", json={"deviceCode": device_code})

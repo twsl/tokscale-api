@@ -152,7 +152,7 @@ def list_groups(request: Request, my: bool = False) -> dict[str, object]:
         "groups": [
             group_json(group)
             for group in request.app.state.group_service.list_groups(user)
-            if not my or user.username in group.members
+            if not my or (user is not None and user.username in group.members)
         ]
     }
 

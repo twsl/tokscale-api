@@ -151,8 +151,16 @@ class SubmissionStore:
                                 total_tokens=current.total_tokens + total_tokens,
                                 total_cost=current.total_cost + total_cost,
                                 submission_count=current.submission_count + 1,
-                                first_submission_at=min(current.first_submission_at, row.created_at),
-                                last_submission_at=max(current.last_submission_at, row.created_at),
+                                first_submission_at=(
+                                    row.created_at
+                                    if current.first_submission_at is None
+                                    else min(current.first_submission_at, row.created_at)
+                                ),
+                                last_submission_at=(
+                                    row.created_at
+                                    if current.last_submission_at is None
+                                    else max(current.last_submission_at, row.created_at)
+                                ),
                             )
                     return sorted(
                         aggregates.values(),

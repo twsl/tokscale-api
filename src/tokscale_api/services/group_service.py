@@ -1,8 +1,10 @@
 from dataclasses import dataclass, field
 from secrets import token_urlsafe
+from typing import Any, cast
 from uuid import uuid4
 
 from sqlalchemy import delete, select
+from sqlalchemy.engine import CursorResult
 
 from tokscale_api.core.database import SessionFactory
 from tokscale_api.models.db import GroupInviteRow, GroupMemberRow, GroupRow
@@ -108,7 +110,7 @@ class GroupService:
                     )
                 )
                 session.commit()
-                return result.rowcount > 0
+                return cast(CursorResult[Any], result).rowcount > 0
         return group.members.pop(user.username, None) is not None
 
     def invite(self, group: Group, user: UserIdentity) -> str:

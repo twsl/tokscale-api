@@ -15,4 +15,4 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 RUN echo 'eval "$(uv generate-shell-completion bash)"' >> ~/.bashrc \
     && echo 'eval "$(uvx --generate-shell-completion bash)"' >> ~/.bashrc
 
-
+RUN mkdir -p /root/.copilot/otel

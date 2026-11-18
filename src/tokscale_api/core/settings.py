@@ -24,6 +24,7 @@ class Settings:
     oauth_userinfo_url: str | None = None
     require_oauth: bool = True
     use_github_oauth: bool = False
+    admin_usernames: tuple[str, ...] = ()
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -103,6 +104,11 @@ class Settings:
             oauth_userinfo_url=oauth_userinfo_url,
             require_oauth=require_oauth,
             use_github_oauth=use_github_oauth,
+            admin_usernames=tuple(
+                username.strip()
+                for username in os.getenv("TOKSCALE_ADMIN_USERNAMES", "").split(",")
+                if username.strip()
+            ),
         )
 
 

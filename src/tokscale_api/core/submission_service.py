@@ -165,6 +165,13 @@ class SubmissionStore:
             del self._payloads[submission_id]
         return len(submission_ids)
 
+    def get_device_payloads(self, username: str, device_id: str) -> list[TokenContributionData]:
+        return [
+            payload
+            for payload in self.get_user_payloads(username)
+            if payload.device is not None and payload.device.id == device_id
+        ]
+
     def get_leaderboard_data(
         self, period_start: date | None = None, period_end: date | None = None, sort_by: str = "tokens"
     ) -> list[UserAggregate]:

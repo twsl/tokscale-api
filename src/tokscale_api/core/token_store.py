@@ -139,6 +139,24 @@ class TokenStore:
         self._managed_tokens.discard(token)
         return True
 
+    def delete_for_user(self, username: str) -> int:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                rows = session.execute(select(ApiTokenRow).where(ApiTokenRow.username == username)).scalars().all()
+                for row in rows:
+                    metadata = session.get(ApiTokenMetadataRow, row.token)
+                    if metadata is not None:
+                        session.delete(metadata)
+                    session.delete(row)
+                session.commit()
+                return len(rows)
+        tokens = [token for token, user in self._tokens.items() if user.username == username]
+        for token in tokens:
+            self._tokens.pop(token, None)
+            self._metadata.pop(token, None)
+            self._managed_tokens.discard(token)
+        return len(tokens)
+
     def get(self, token: str) -> UserIdentity | None:
         if self._session_factory is not None:
             with self._session_factory() as session:

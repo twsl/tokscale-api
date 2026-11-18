@@ -82,6 +82,7 @@ def create_app(
     application.state.user_profile_service = UserProfileService(
         submission_store=submission_store, token_store=token_store
     )
+    application.state.moderation_state = {}
     application.include_router(authentication_router)
     application.include_router(analytics_router)
     application.include_router(oauth_router)

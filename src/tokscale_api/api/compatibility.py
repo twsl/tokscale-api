@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from html import escape
 import re
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 import unicodedata
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
@@ -14,6 +14,15 @@ from tokscale_api.services.group_service import Group, group_json
 router = APIRouter(prefix="/api", tags=["Compatibility"])
 USERNAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+
+class _DeviceContribution(TypedDict):
+    date: date
+    tokens: int
+    cost: float
+    inputTokens: int
+    outputTokens: int
+    timestampMs: int | None
 
 
 def _user(request: Request, *, cookie_only: bool = False) -> UserIdentity | None:
@@ -33,6 +42,24 @@ def _required_user(request: Request, *, cookie_only: bool = False) -> UserIdenti
     user = _user(request, cookie_only=cookie_only)
     if user is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    return user
+
+
+def _required_bearer_user(request: Request) -> UserIdentity:
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        return request.app.state.auth_service.authenticate_token(authorization[7:])
+    except AuthenticationError as error:
+        raise HTTPException(status_code=401, detail="Not authenticated") from error
+
+
+def _required_admin(request: Request) -> UserIdentity:
+    user = _required_user(request)
+    admin_usernames = getattr(request.app.state.settings, "admin_usernames", ())
+    if user.username not in admin_usernames:
+        raise HTTPException(status_code=403, detail="Forbidden")
     return user
 
 
@@ -90,11 +117,52 @@ def user_device(
     device_id: Annotated[str, Path(pattern=UUID.pattern)],
     request: Request,
 ) -> dict[str, object]:
-    devices = request.app.state.user_profile_service.get_user_devices(username)
-    device = next((item for item in devices if item.device_id == device_id), None)
-    if device is None:
+    profile = request.app.state.user_profile_service.get_user_profile(username)
+    payloads = request.app.state.submission_store.get_device_payloads(username, device_id)
+    if profile is None or not payloads:
         raise HTTPException(status_code=404, detail="Device not found")
-    return {"user": {"username": username}, "device": _device_json(device), "contributions": []}
+    contributions: dict[date, _DeviceContribution] = {}
+    for payload in payloads:
+        for daily in payload.contributions:
+            item = contributions.setdefault(
+                daily.date,
+                {
+                    "date": daily.date,
+                    "tokens": 0,
+                    "cost": 0.0,
+                    "inputTokens": 0,
+                    "outputTokens": 0,
+                    "timestampMs": None,
+                },
+            )
+            item["tokens"] += daily.totals.tokens
+            item["cost"] += daily.totals.cost
+            item["inputTokens"] += daily.token_breakdown.input
+            item["outputTokens"] += daily.token_breakdown.output
+            if daily.timestamp_ms is not None:
+                item["timestampMs"] = daily.timestamp_ms
+    ordered = [contributions[contribution_date] for contribution_date in sorted(contributions, reverse=True)]
+    total_tokens = sum(int(item["tokens"]) for item in ordered)
+    total_cost = sum(float(item["cost"]) for item in ordered)
+    return {
+        "user": {"username": username, "avatarUrl": profile.avatar_url},
+        "device": {
+            "id": device_id,
+            "deviceKey": device_id,
+            "displayName": next(
+                (payload.device.name for payload in payloads if payload.device and payload.device.name),
+                "Unnamed device",
+            ),
+        },
+        "totals": {
+            "totalTokens": total_tokens,
+            "totalCost": total_cost,
+            "inputTokens": sum(int(item["inputTokens"]) for item in ordered),
+            "outputTokens": sum(int(item["outputTokens"]) for item in ordered),
+            "activeDays": sum(1 for item in ordered if item["tokens"] or item["cost"]),
+        },
+        "contributions": [{**item, "date": item["date"].isoformat()} for item in ordered],
+    }
 
 
 @router.get("/users/{username}/groups")
@@ -108,7 +176,7 @@ def user_groups(username: Annotated[str, Path(pattern=USERNAME.pattern)], reques
 
 @router.get("/me/stats")
 def me_stats(request: Request) -> dict[str, object]:
-    user = _required_user(request)
+    user = _required_bearer_user(request)
     payloads = request.app.state.submission_store.get_user_payloads(user.username)
     days: dict[date, dict[str, int | float]] = {}
     devices: dict[str, dict[str, object]] = {}
@@ -165,6 +233,15 @@ def delete_submitted_data(request: Request) -> dict[str, object]:
 def settings_account(request: Request) -> dict[str, object]:
     user = _required_user(request)
     return {"user": {"username": user.username, "avatarUrl": user.avatar_url}}
+
+
+@router.delete("/settings/account")
+def delete_account(request: Request, response: Response) -> dict[str, bool]:
+    user = _required_user(request, cookie_only=True)
+    request.app.state.submission_store.delete_user_data(user.username)
+    request.app.state.token_store.delete_for_user(user.username)
+    response.delete_cookie(key="auth_token", path="/", samesite="lax")
+    return {"success": True, "deleted": True}
 
 
 @router.get("/settings/tokens")
@@ -393,22 +470,68 @@ def join_group(token: str, request: Request) -> dict[str, object]:
 
 @router.get("/admin/moderation/candidates")
 def moderation_candidates(request: Request) -> dict[str, object]:
-    _required_user(request)
-    return {"candidates": []}
+    _required_admin(request)
+    candidates = [
+        {"username": username, "reason": "Recent activity requires review"}
+        for username in request.app.state.submission_store.get_all_usernames()
+    ]
+    return {"candidates": candidates}
 
 
 @router.get("/admin/moderation/{username}")
 def moderation_user(username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request) -> dict[str, object]:
-    _required_user(request)
-    return {"username": username, "flags": []}
+    _required_admin(request)
+    profile = request.app.state.user_profile_service.get_user_profile(username)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    moderation = request.app.state.moderation_state.get(username, {"leaderboardHidden": False, "history": []})
+    return {
+        "user": {"username": username, "leaderboardHidden": moderation["leaderboardHidden"]},
+        "history": moderation["history"],
+    }
+
+
+@router.post("/admin/moderation/{username}")
+async def apply_moderation(
+    username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request
+) -> dict[str, object]:
+    actor = _required_admin(request)
+    profile = request.app.state.user_profile_service.get_user_profile(username)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    try:
+        body = await request.json()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Invalid JSON body") from error
+    if not isinstance(body, dict) or body.get("action") not in {
+        "hide",
+        "unhide",
+        "hide_leaderboard",
+        "unhide_leaderboard",
+    }:
+        raise HTTPException(status_code=400, detail="Invalid moderation action")
+    reason = body.get("reason")
+    if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 500:
+        raise HTTPException(status_code=400, detail="A reason is required")
+    hidden = body["action"] in {"hide", "hide_leaderboard"}
+    moderation = request.app.state.moderation_state.setdefault(username, {"leaderboardHidden": False, "history": []})
+    changed = moderation["leaderboardHidden"] != hidden
+    moderation["leaderboardHidden"] = hidden
+    moderation["history"].append({"action": body["action"], "reason": reason.strip(), "actorUsername": actor.username})
+    return {"username": username, "leaderboardHidden": hidden, "changed": changed}
 
 
 @router.get("/admin/reconciliation/census")
 def reconciliation_census(
     request: Request, candidate_limit: Annotated[int, Query(ge=1, le=500)] = 50
 ) -> dict[str, object]:
-    _required_user(request)
-    return {"candidateLimit": candidate_limit, "candidates": [], "total": 0}
+    _required_admin(request)
+    usernames = request.app.state.submission_store.get_all_usernames()
+    return {
+        "candidateLimit": candidate_limit,
+        "candidates": [{"username": username} for username in usernames[:candidate_limit]],
+        "total": len(usernames),
+    }
 
 
 @router.get("/auth/github", response_model=None)
@@ -439,27 +562,78 @@ async def github_callback(
     return response
 
 
-def _svg_response(svg: str, status: int = 200) -> Response:
-    return Response(svg, status_code=status, media_type="image/svg+xml", headers={"X-Content-Type-Options": "nosniff"})
+def _svg_response(svg: str, status: int = 200, headers: dict[str, str] | None = None) -> Response:
+    response_headers = {"X-Content-Type-Options": "nosniff"}
+    if headers is not None:
+        response_headers.update(headers)
+    return Response(svg, status_code=status, media_type="image/svg+xml", headers=response_headers)
 
 
 @router.get("/badge/{username}/svg")
 def badge(
-    username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request, metric: str = "tokens"
+    username: Annotated[str, Path(pattern=USERNAME.pattern)],
+    request: Request,
+    metric: str = "tokens",
+    style: str = "flat",
+    sort: str = "tokens",
+    compact: bool = False,
+    label: str | None = None,
+    color: str | None = None,
 ) -> Response:
     if not USERNAME.fullmatch(username):
         return _svg_response("<svg xmlns='http://www.w3.org/2000/svg'><text>invalid username</text></svg>", 400)
     profile = request.app.state.user_profile_service.get_user_profile(username)
+    normalized_metric = metric if metric in {"tokens", "cost", "rank"} else "tokens"
     value = (
         "not found"
         if profile is None
-        else f"{metric}: {profile.total_tokens if metric == 'tokens' else profile.total_cost}"
+        else f"{normalized_metric}: {profile.total_tokens if normalized_metric == 'tokens' else profile.total_cost}"
     )
+    prefix = escape(label or username)
+    suffix = " square" if style == "flat-square" else ""
+    compact_suffix = " compact" if compact else ""
+    svg = f"<svg xmlns='http://www.w3.org/2000/svg' width='260' height='32'><text x='8' y='21'>{prefix}{suffix}{compact_suffix} {escape(str(value))}</text></svg>"
     return _svg_response(
-        f"<svg xmlns='http://www.w3.org/2000/svg' width='220' height='32'><text x='8' y='21'>{escape(username)} {escape(str(value))}</text></svg>"
+        svg,
+        headers={
+            "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline';",
+        },
     )
 
 
 @router.get("/embed/{username}/svg")
-def embed(username: Annotated[str, Path(pattern=USERNAME.pattern)], request: Request) -> Response:
-    return badge(username, request)
+def embed(
+    username: Annotated[str, Path(pattern=USERNAME.pattern)],
+    request: Request,
+    template: str = "classic",
+    theme: str = "dark",
+    period: str = "all",
+    sort: str = "tokens",
+    compact: bool = False,
+    graph: bool = False,
+    view: str = "2d",
+) -> Response:
+    profile = request.app.state.user_profile_service.get_user_profile(
+        username, period=period if period in {"all", "month", "week", "this-month", "last-month"} else "all"
+    )
+    if profile is None:
+        return _svg_response(
+            f"<svg xmlns='http://www.w3.org/2000/svg'><text>{escape(username)} not found</text></svg>",
+            headers={"Cache-Control": "public, max-age=0, s-maxage=60"},
+        )
+    details = f"{template} {theme} {sort}"
+    if compact:
+        details += " compact"
+    if graph:
+        details += " graph"
+    if view == "3d":
+        details += " 3d"
+    svg = f"<svg xmlns='http://www.w3.org/2000/svg' width='420' height='96'><text x='12' y='24'>{escape(username)}</text><text x='12' y='48'>{escape(details)}</text><text x='12' y='72'>{profile.total_tokens} tokens / {profile.total_cost} cost</text></svg>"
+    return _svg_response(
+        svg,
+        headers={
+            "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline';",
+        },
+    )

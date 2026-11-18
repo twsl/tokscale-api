@@ -16,7 +16,7 @@ env:
 
 jobs:
     build:
-        name: Build and Push Docker Image
+        name: Build and Push NiceGUI Image
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -48,6 +48,7 @@ jobs:
                       type=semver,pattern={{version}}
                       type=semver,pattern={{major}}.{{minor}}
                       type=sha,prefix=
+                      type=raw,value=latest,enable={{is_default_branch}}
 
             - name: Build and push
               uses: docker/build-push-action@v7
@@ -57,5 +58,48 @@ jobs:
                   push: ${{ github.event_name != 'pull_request' }}
                   tags: ${{ steps.meta.outputs.tags }}
                   labels: ${{ steps.meta.outputs.labels }}
-                  cache-from: type=gha
-                  cache-to: type=gha,mode=max
+                  cache-from: type=gha,scope=nicegui
+                  cache-to: type=gha,scope=nicegui,mode=max
+
+    build-offical:
+        name: Build and Push Official Tokscale Image
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: write
+
+        steps:
+            - name: Checkout upstream Tokscale
+              id: upstream
+              uses: actions/checkout@v7
+              with:
+                  repository: junhoyeo/tokscale
+                  ref: main
+                  path: tokscale
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v4
+
+            - name: Log in to Container Registry
+              if: github.event_name != 'pull_request'
+              uses: docker/login-action@v4
+              with:
+                  registry: ${{ env.REGISTRY }}
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Build and push
+              uses: docker/build-push-action@v7
+              with:
+                  context: ./tokscale
+                  file: ./tokscale/Dockerfile
+                  platforms: linux/amd64,linux/arm64
+                  push: ${{ github.event_name != 'pull_request' }}
+                  tags: |
+                      ${{ env.REGISTRY }}/${{ github.repository_owner }}/tokscale:latest
+                      ${{ env.REGISTRY }}/${{ github.repository_owner }}/tokscale:upstream-${{ steps.upstream.outputs.commit }}
+                  labels: |
+                      org.opencontainers.image.source=https://github.com/junhoyeo/tokscale
+                      org.opencontainers.image.revision=${{ steps.upstream.outputs.commit }}
+                  cache-from: type=gha,scope=official
+                  cache-to: type=gha,scope=official,mode=max

@@ -54,6 +54,22 @@ Copy `.env.example` to `.env` and configure your settings:
 cp .env.example .env
 ```
 
+### Enable GitHub OAuth
+
+Create an OAuth App under GitHub **Settings > Developer settings > OAuth Apps**. Set its Homepage URL to your public `TOKSCALE_API_URL` and its Authorization callback URL to `TOKSCALE_API_URL/oauth/callback`. Add the app credentials to `.env`:
+
+```dotenv
+USE_GITHUB_OAUTH=true
+OAUTH_CLIENT_ID=your_github_client_id
+OAUTH_CLIENT_SECRET=your_github_client_secret
+```
+
+GitHub's OAuth endpoints and scopes are configured automatically.
+
+### Restrict the global leaderboard
+
+Set `TOKSCALE_LEADERBOARD_ADMIN_ONLY=true` to hide the global leaderboard from non-admins. Configure administrator usernames as a comma-separated `TOKSCALE_ADMIN_USERNAMES` list. The restriction defaults to disabled and also protects the global leaderboard API endpoints.
+
 Start the API server:
 
 ```bash

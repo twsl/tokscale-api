@@ -20,8 +20,10 @@ def _clear_settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "TOKSCALE_BOOTSTRAP_AVATAR_URL",
         "TOKSCALE_BOOTSTRAP_TOKEN",
         "TOKSCALE_BOOTSTRAP_USERNAME",
+        "TOKSCALE_ADMIN_USERNAMES",
         "TOKSCALE_DATABASE_URL",
         "TOKSCALE_FAVICON_URL",
+        "TOKSCALE_LEADERBOARD_ADMIN_ONLY",
         "USE_GITHUB_OAUTH",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -41,6 +43,25 @@ def test_require_oauth_can_be_disabled_via_environment(monkeypatch: pytest.Monke
     settings = Settings.from_environment()
 
     assert settings.require_oauth is False
+
+
+def test_leaderboard_admin_only_defaults_to_false() -> None:
+    settings = Settings.from_environment()
+
+    assert settings.leaderboard_admin_only is False
+    assert settings.can_view_leaderboard("alice") is True
+
+
+def test_leaderboard_admin_only_uses_configured_admin_usernames(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TOKSCALE_LEADERBOARD_ADMIN_ONLY", "true")
+    monkeypatch.setenv("TOKSCALE_ADMIN_USERNAMES", "alice, bob ")
+
+    settings = Settings.from_environment()
+
+    assert settings.leaderboard_admin_only is True
+    assert settings.can_view_leaderboard("alice") is True
+    assert settings.can_view_leaderboard("bob") is True
+    assert settings.can_view_leaderboard("charlie") is False
 
 
 def test_github_oauth_uses_default_provider_values(monkeypatch: pytest.MonkeyPatch) -> None:

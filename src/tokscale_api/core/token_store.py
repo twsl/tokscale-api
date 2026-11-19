@@ -23,11 +23,17 @@ class TokenStore:
             with self._session_factory() as session:
                 row = session.get(ApiTokenRow, token)
                 if row is None:
-                    row = ApiTokenRow(token=token, username=user.username, avatar_url=user.avatar_url)
+                    row = ApiTokenRow(
+                        token=token,
+                        username=user.username,
+                        avatar_url=user.avatar_url,
+                        display_name=user.display_name,
+                    )
                     session.add(row)
                 else:
                     row.username = user.username
                     row.avatar_url = user.avatar_url
+                    row.display_name = user.display_name
                 metadata = session.get(ApiTokenMetadataRow, token)
                 if metadata is None:
                     session.add(
@@ -163,18 +169,25 @@ class TokenStore:
                 row = session.get(ApiTokenRow, token)
                 if row is None:
                     return None
-                return UserIdentity(username=row.username, avatar_url=row.avatar_url)
+                return UserIdentity(username=row.username, avatar_url=row.avatar_url, display_name=row.display_name)
         return self._tokens.get(token)
 
     def get_by_username(self, username: str) -> UserIdentity | None:
         if self._session_factory is not None:
             with self._session_factory() as session:
-                stmt = select(ApiTokenRow).where(ApiTokenRow.username == username).limit(1)
+                stmt = (
+                    select(ApiTokenRow)
+                    .where(ApiTokenRow.username == username, ApiTokenRow.display_name.is_not(None))
+                    .limit(1)
+                )
                 row = session.execute(stmt).scalar_one_or_none()
                 if row is None:
+                    stmt = select(ApiTokenRow).where(ApiTokenRow.username == username).limit(1)
+                    row = session.execute(stmt).scalar_one_or_none()
+                if row is None:
                     return None
-                return UserIdentity(username=row.username, avatar_url=row.avatar_url)
-        for user in self._tokens.values():
-            if user.username == username:
-                return user
-        return None
+                return UserIdentity(username=row.username, avatar_url=row.avatar_url, display_name=row.display_name)
+        matching_users = [user for user in self._tokens.values() if user.username == username]
+        return next((user for user in matching_users if user.display_name is not None), None) or next(
+            iter(matching_users), None
+        )

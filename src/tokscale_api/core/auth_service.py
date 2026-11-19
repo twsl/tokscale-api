@@ -104,4 +104,4 @@ class AuthService:
     @staticmethod
     def _user_info(user: UserIdentity) -> UserInfo:
         avatar_url = AnyUrl(user.avatar_url) if user.avatar_url is not None else None
-        return UserInfo(username=user.username, avatar_url=avatar_url)
+        return UserInfo(username=user.username, avatar_url=avatar_url, display_name=user.display_name)

@@ -75,12 +75,17 @@ class DeviceAuthorizationStore:
             interval=authorization.interval,
             username=authorization.user.username if authorization.user is not None else None,
             avatar_url=authorization.user.avatar_url if authorization.user is not None else None,
+            display_name=authorization.user.display_name if authorization.user is not None else None,
             token=authorization.token,
         )
 
     @staticmethod
     def _authorization_from_row(row: DeviceAuthorizationRow) -> DeviceAuthorization:
-        user = UserIdentity(username=row.username, avatar_url=row.avatar_url) if row.username is not None else None
+        user = (
+            UserIdentity(username=row.username, avatar_url=row.avatar_url, display_name=row.display_name)
+            if row.username is not None
+            else None
+        )
         return DeviceAuthorization(
             device_code=row.device_code,
             user_code=row.user_code,

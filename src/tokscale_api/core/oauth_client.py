@@ -18,12 +18,14 @@ class OAuthClient:
         scopes: str,
         username_field: str,
         avatar_url_field: str,
+        display_name_field: str = "name",
     ) -> None:
         self._authorization_url = authorization_url
         self._avatar_url_field = avatar_url_field
         self._callback_url = callback_url
         self._client_id = client_id
         self._client_secret = client_secret
+        self._display_name_field = display_name_field
         self._scopes = scopes
         self._token_url = token_url
         self._username_field = username_field
@@ -82,6 +84,11 @@ class OAuthClient:
     def _user_identity(self, data: Mapping[str, object]) -> UserIdentity:
         username = data.get(self._username_field)
         avatar_url = data.get(self._avatar_url_field)
+        display_name = data.get(self._display_name_field)
         if not isinstance(username, str) or not username:
             raise OAuthError(f"OAuth authorization did not return '{self._username_field}'")
-        return UserIdentity(username=username, avatar_url=avatar_url if isinstance(avatar_url, str) else None)
+        return UserIdentity(
+            username=username,
+            avatar_url=avatar_url if isinstance(avatar_url, str) else None,
+            display_name=display_name.strip() or None if isinstance(display_name, str) else None,
+        )

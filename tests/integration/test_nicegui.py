@@ -1,6 +1,7 @@
 """Integration tests for NiceGUI pages."""
 
 from collections.abc import Generator
+from dataclasses import replace
 import os
 from pathlib import Path
 from tempfile import gettempdir
@@ -73,6 +74,36 @@ def test_leaderboard_accessible_when_authenticated(client: TestClient) -> None:
     response = client.get("/leaderboard", headers={"Authorization": "Bearer tt_test_token"})
     assert response.status_code == 200
     assert "Leaderboard" in response.text
+
+
+def test_admin_only_leaderboard_redirects_non_admin_and_hides_navigation(client: TestClient) -> None:
+    app = cast(FastAPI, client.app)
+    original_settings = app.state.settings
+    original_core_settings = core.app.state.settings
+    admin_settings = replace(original_settings, leaderboard_admin_only=True, admin_usernames=("alice",))
+    app.state.settings = admin_settings
+    core.app.state.settings = admin_settings
+    bob_token = app.state.auth_service.create_token_for_user(UserIdentity(username="bob"))
+    bob_headers = {"Authorization": f"Bearer {bob_token}"}
+    alice_headers = {"Authorization": "Bearer tt_test_token"}
+
+    try:
+        admin_leaderboard = client.get("/leaderboard", headers=alice_headers, follow_redirects=False)
+        non_admin_leaderboard = client.get("/leaderboard", headers=bob_headers, follow_redirects=False)
+        non_admin_home = client.get("/", headers=bob_headers, follow_redirects=False)
+        non_admin_settings = client.get("/settings", headers=bob_headers)
+        admin_settings = client.get("/settings", headers=alice_headers)
+    finally:
+        app.state.settings = original_settings
+        core.app.state.settings = original_core_settings
+
+    assert admin_leaderboard.status_code == 200
+    assert non_admin_leaderboard.status_code == 302
+    assert non_admin_leaderboard.headers["location"] == "/u/bob"
+    assert non_admin_home.status_code == 302
+    assert non_admin_home.headers["location"] == "/u/bob"
+    assert "Leaderboard" not in non_admin_settings.text
+    assert "Leaderboard" in admin_settings.text
 
 
 def test_user_profile_requires_authentication(client: TestClient) -> None:

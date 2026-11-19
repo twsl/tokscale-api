@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -24,7 +24,13 @@ def database_session_factory(database_url: str) -> sessionmaker[Session]:
 
 
 def init_database(session_factory: sessionmaker[Session]) -> None:
-    Base.metadata.create_all(session_factory.kw["bind"])
+    engine = session_factory.kw["bind"]
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        for table_name in ("api_tokens", "device_authorizations"):
+            columns = {column["name"] for column in inspect(connection).get_columns(table_name)}
+            if "display_name" not in columns:
+                connection.execute(text(f'ALTER TABLE "{table_name}" ADD COLUMN display_name VARCHAR'))
 
 
 def utc_now() -> datetime:

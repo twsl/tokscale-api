@@ -17,6 +17,7 @@ class Settings:
     oauth_callback_url: str | None = None
     oauth_client_id: str | None = None
     oauth_client_secret: str | None = None
+    oauth_display_name_field: str = "name"
     oauth_provider_name: str = "OAuth"
     oauth_scopes: str = "openid profile email"
     oauth_token_url: str | None = None
@@ -25,6 +26,13 @@ class Settings:
     require_oauth: bool = True
     use_github_oauth: bool = False
     admin_usernames: tuple[str, ...] = ()
+    leaderboard_admin_only: bool = False
+
+    def is_admin(self, username: str | None) -> bool:
+        return username is not None and username in self.admin_usernames
+
+    def can_view_leaderboard(self, username: str | None) -> bool:
+        return not self.leaderboard_admin_only or self.is_admin(username)
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -33,6 +41,7 @@ class Settings:
         bootstrap_token = os.getenv("TOKSCALE_BOOTSTRAP_TOKEN")
         bootstrap_username = os.getenv("TOKSCALE_BOOTSTRAP_USERNAME")
         bootstrap_avatar_url = os.getenv("TOKSCALE_BOOTSTRAP_AVATAR_URL")
+        bootstrap_display_name = os.getenv("TOKSCALE_BOOTSTRAP_DISPLAY_NAME")
         use_github_oauth = _environment_bool("USE_GITHUB_OAUTH")
         oauth_client_id = os.getenv("OAUTH_CLIENT_ID")
         oauth_client_secret = os.getenv("OAUTH_CLIENT_SECRET")
@@ -60,7 +69,11 @@ class Settings:
                 raise ValueError(f"Generic OAuth requires {', '.join(missing)}")
 
         bootstrap_user = (
-            UserIdentity(username=bootstrap_username, avatar_url=bootstrap_avatar_url)
+            UserIdentity(
+                username=bootstrap_username,
+                avatar_url=bootstrap_avatar_url,
+                display_name=bootstrap_display_name,
+            )
             if bootstrap_username is not None
             else None
         )
@@ -72,9 +85,11 @@ class Settings:
         oauth_scopes = os.getenv("OAUTH_SCOPES", "openid profile email")
         oauth_username_field = os.getenv("OAUTH_USERNAME_FIELD", "sub")
         oauth_avatar_url_field = os.getenv("OAUTH_AVATAR_URL_FIELD", "picture")
+        oauth_display_name_field = os.getenv("OAUTH_DISPLAY_NAME_FIELD", "name")
         if use_github_oauth:
             oauth_authorization_url = "https://github.com/login/oauth/authorize"
             oauth_avatar_url_field = "avatar_url"
+            oauth_display_name_field = "name"
             oauth_provider_name = os.getenv("OAUTH_PROVIDER_NAME", "GitHub")
             oauth_scopes = "read:user user:email"
             oauth_token_url = "https://github.com/login/oauth/access_token"  # noqa: S105
@@ -97,6 +112,7 @@ class Settings:
             oauth_callback_url=f"{base_url}/oauth/callback" if oauth_client_id is not None else None,
             oauth_client_id=oauth_client_id,
             oauth_client_secret=oauth_client_secret,
+            oauth_display_name_field=oauth_display_name_field,
             oauth_provider_name=oauth_provider_name,
             oauth_scopes=oauth_scopes,
             oauth_token_url=oauth_token_url,
@@ -109,6 +125,7 @@ class Settings:
                 for username in os.getenv("TOKSCALE_ADMIN_USERNAMES", "").split(",")
                 if username.strip()
             ),
+            leaderboard_admin_only=_environment_bool("TOKSCALE_LEADERBOARD_ADMIN_ONLY"),
         )
 
 

@@ -345,17 +345,72 @@ class SubmissionService:
     def _merge_payload(self, existing: TokenContributionData, incoming: TokenContributionData) -> TokenContributionData:
         merged = deepcopy(existing)
         scan_scope = incoming.scan_scope or {}
+        previous_scope = merged.scan_scope or {}
         full_history_clients = set(scan_scope.get("fullHistoryClients", []))
         if scan_scope.get("fullHistory") and not full_history_clients:
             full_history_clients = set((scan_scope.get("parserVersions") or {}).keys())
+        complete_day_clients = set(scan_scope.get("completeDayClients", []))
+        previous_versions = previous_scope.get("parserVersions", {})
+        incoming_versions = scan_scope.get("parserVersions", {})
+        if not isinstance(previous_versions, dict):
+            previous_versions = {}
+        if not isinstance(incoming_versions, dict):
+            incoming_versions = {}
+        changed_versions = {
+            client
+            for client, version in incoming_versions.items()
+            if client in previous_versions and previous_versions[client] != version
+        }
+        frozen_clients = changed_versions - full_history_clients - complete_day_clients
+        recount_proofs = scan_scope.get("recountProofs", {})
+        if not isinstance(recount_proofs, dict):
+            recount_proofs = {}
 
         days = {contribution.date: contribution for contribution in merged.contributions}
+        incoming_dates = {contribution.date for contribution in incoming.contributions}
+        for existing_day in merged.contributions:
+            if existing_day.date in incoming_dates or not any(
+                source.client in full_history_clients for source in existing_day.clients
+            ):
+                continue
+            empty_day = deepcopy(existing_day)
+            empty_day.clients = []
+            empty_day.totals.tokens = 0
+            empty_day.totals.cost = 0
+            empty_day.totals.messages = 0
+            empty_day.token_breakdown = TokenBreakdown(
+                input=0,
+                output=0,
+                cache_read=0,
+                cache_write=0,
+                reasoning=0,
+            )
+            replaced_day = self._merge_day(existing_day, empty_day, full_history_clients, set(), {})
+            if replaced_day.clients:
+                days[existing_day.date] = replaced_day
+            else:
+                days.pop(existing_day.date, None)
+
         for incoming_day in incoming.contributions:
             existing_day = days.get(incoming_day.date)
+            day_to_merge = incoming_day
+            if frozen_clients:
+                day_to_merge = deepcopy(incoming_day)
+                day_to_merge.clients = [
+                    source for source in incoming_day.clients if source.client not in frozen_clients
+                ]
             if existing_day is None:
-                days[incoming_day.date] = deepcopy(incoming_day)
+                if incoming_day.clients and not day_to_merge.clients:
+                    continue
+                days[incoming_day.date] = deepcopy(day_to_merge)
                 continue
-            days[incoming_day.date] = self._merge_day(existing_day, incoming_day, full_history_clients)
+            days[incoming_day.date] = self._merge_day(
+                existing_day,
+                day_to_merge,
+                full_history_clients,
+                complete_day_clients,
+                recount_proofs,
+            )
 
         merged.contributions = [days[day] for day in sorted(days)]
         merged.meta.generated_at = incoming.meta.generated_at
@@ -382,6 +437,14 @@ class SubmissionService:
                     )
         merged.mcp_servers = sorted(set(merged.mcp_servers or []) | set(incoming.mcp_servers or [])) or None
         merged.scan_scope = deepcopy(incoming.scan_scope)
+        if frozen_clients and isinstance(merged.scan_scope, dict):
+            preserved_scope = merged.scan_scope
+            preserved_versions = preserved_scope.get("parserVersions", {})
+            preserved_versions = dict(preserved_versions) if isinstance(preserved_versions, dict) else {}
+            for client in frozen_clients:
+                if client in previous_versions:
+                    preserved_versions[client] = previous_versions[client]
+            preserved_scope["parserVersions"] = preserved_versions
         merged.provenance = deepcopy(incoming.provenance or merged.provenance)
         self._refresh_summary(merged)
         return merged
@@ -391,13 +454,41 @@ class SubmissionService:
         existing: DailyContribution,
         incoming: DailyContribution,
         full_history_clients: set[str],
+        complete_day_clients: set[str],
+        recount_proofs: dict[str, object],
     ) -> DailyContribution:
         merged = deepcopy(existing)
+        replaced_clients = full_history_clients | complete_day_clients
         source_map = {
             (source.client, source.model_id, source.provider_id): source
             for source in merged.clients
-            if source.client not in full_history_clients
+            if source.client not in replaced_clients
         }
+        recount_applied = False
+        for client, raw_date_proofs in recount_proofs.items():
+            if not isinstance(raw_date_proofs, dict):
+                continue
+            client_date_proofs = raw_date_proofs.get(incoming.date.isoformat())
+            if not isinstance(client_date_proofs, dict):
+                continue
+            for model_id, raw_proof in client_date_proofs.items():
+                if not isinstance(raw_proof, dict):
+                    continue
+                previous_sources = [
+                    source for source in existing.clients if source.client == client and source.model_id == model_id
+                ]
+                corrected_sources = [
+                    source for source in incoming.clients if source.client == client and source.model_id == model_id
+                ]
+                if not self._recount_cell_matches(
+                    previous_sources, raw_proof.get("previous")
+                ) or not self._recount_cell_matches(corrected_sources, raw_proof.get("corrected")):
+                    continue
+                for key in list(source_map):
+                    if key[0] == client and key[1] == model_id:
+                        del source_map[key]
+                recount_applied = True
+
         for source in incoming.clients:
             key = (source.client, source.model_id, source.provider_id)
             old_source = source_map.get(key)
@@ -426,7 +517,8 @@ class SubmissionService:
         elif incoming.totals.cost_is_complete is not None:
             merged.totals.cost_is_complete = incoming.totals.cost_is_complete
 
-        if merged.clients:
+        replaced_existing_client = any(source.client in replaced_clients for source in existing.clients)
+        if merged.clients or replaced_existing_client or recount_applied:
             totals = dict.fromkeys(("input", "output", "cache_read", "cache_write", "reasoning"), 0)
             for source in merged.clients:
                 for field in totals:
@@ -436,6 +528,37 @@ class SubmissionService:
             merged.totals.cost = sum(source.cost for source in merged.clients)
             merged.totals.messages = sum(source.messages for source in merged.clients)
         return merged
+
+    @staticmethod
+    def _recount_cell_matches(sources: list[SourceContribution], value: object) -> bool:
+        if not isinstance(value, dict):
+            return False
+        raw_tokens = value.get("tokens")
+        if not isinstance(raw_tokens, dict):
+            return False
+        token_fields = {
+            "input": "input",
+            "output": "output",
+            "cache_read": "cacheRead",
+            "cache_write": "cacheWrite",
+            "reasoning": "reasoning",
+        }
+        for field, alias in token_fields.items():
+            expected = raw_tokens.get(alias)
+            if isinstance(expected, bool) or not isinstance(expected, int):
+                return False
+            if sum(getattr(source.tokens, field) for source in sources) != expected:
+                return False
+        expected_cost = value.get("cost")
+        if isinstance(expected_cost, bool) or not isinstance(expected_cost, (int, float)):
+            return False
+        actual_cost = sum(source.cost for source in sources)
+        if abs(actual_cost - expected_cost) > 0.0001:
+            return False
+        expected_messages = value.get("messages")
+        if isinstance(expected_messages, bool) or not isinstance(expected_messages, int):
+            return False
+        return sum(source.messages for source in sources) == expected_messages
 
     @staticmethod
     def _refresh_summary(payload: TokenContributionData) -> None:

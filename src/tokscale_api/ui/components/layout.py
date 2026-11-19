@@ -30,12 +30,16 @@ def format_cost(cost: float) -> str:
 
 def page_header(user: object | None = None):
     ui.colors(**NICEGUI_BRAND_COLORS)
+    username = _username(user) if user else None
+    settings = ui.context.client.request.app.state.settings
+    show_leaderboard = settings.can_view_leaderboard(username)
+    home_target = "/leaderboard" if show_leaderboard else f"/u/{username}" if username else "/login"
     with ui.header().classes("tk-header items-center justify-between px-4 py-2"):
-        with ui.link(target="/leaderboard").classes("no-underline"):
+        with ui.link(target=home_target).classes("no-underline"):
             ui.label("Tokscale").classes("text-2xl font-bold")
         with ui.row().classes("items-center gap-4"):
-            ui.link("Leaderboard", "/leaderboard").classes("no-underline")
-            username = _username(user) if user else None
+            if show_leaderboard:
+                ui.link("Leaderboard", "/leaderboard").classes("no-underline")
             if username:
                 with ui.link(target=f"/u/{username}").classes("no-underline"):
                     ui.label(f"@{username}")

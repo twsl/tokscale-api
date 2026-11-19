@@ -14,6 +14,7 @@ class Settings:
     oauth_callback_url: str | None = None
     oauth_client_id: str | None = None
     oauth_client_secret: str | None = None
+    oauth_display_name_field: str = "name"
     oauth_scopes: str = "openid profile email"
     oauth_token_url: str | None = None
     oauth_username_field: str = "sub"
@@ -26,6 +27,7 @@ class Settings:
         bootstrap_token = os.getenv("TOKSCALE_BOOTSTRAP_TOKEN")
         bootstrap_username = os.getenv("TOKSCALE_BOOTSTRAP_USERNAME")
         bootstrap_avatar_url = os.getenv("TOKSCALE_BOOTSTRAP_AVATAR_URL")
+        bootstrap_display_name = os.getenv("TOKSCALE_BOOTSTRAP_DISPLAY_NAME")
         use_github_oauth = _environment_bool("USE_GITHUB_OAUTH")
         oauth_client_id = os.getenv("OAUTH_CLIENT_ID")
         oauth_client_secret = os.getenv("OAUTH_CLIENT_SECRET")
@@ -53,7 +55,11 @@ class Settings:
                 raise ValueError(f"Generic OAuth requires {', '.join(missing)}")
 
         bootstrap_user = (
-            UserIdentity(username=bootstrap_username, avatar_url=bootstrap_avatar_url)
+            UserIdentity(
+                username=bootstrap_username,
+                avatar_url=bootstrap_avatar_url,
+                display_name=bootstrap_display_name,
+            )
             if bootstrap_username is not None
             else None
         )
@@ -74,6 +80,7 @@ class Settings:
             oauth_callback_url=f"{base_url}/oauth/callback" if oauth_client_id is not None else None,
             oauth_client_id=oauth_client_id,
             oauth_client_secret=oauth_client_secret,
+            oauth_display_name_field=("name" if use_github_oauth else os.getenv("OAUTH_DISPLAY_NAME_FIELD", "name")),
             oauth_scopes=(
                 "read:user user:email" if use_github_oauth else os.getenv("OAUTH_SCOPES", "openid profile email")
             ),

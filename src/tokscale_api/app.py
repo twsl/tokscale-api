@@ -141,6 +141,7 @@ def _oauth_service(
             scopes=settings.oauth_scopes,
             username_field=settings.oauth_username_field,
             avatar_url_field=settings.oauth_avatar_url_field,
+            display_name_field=settings.oauth_display_name_field,
         ),
     )
 

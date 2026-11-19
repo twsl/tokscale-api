@@ -38,6 +38,7 @@ class DeviceStats:
     total_cost: Annotated[float, Field(alias="totalCost")]
     submission_count: Annotated[int, Field(alias="submissionCount")]
     last_submitted_at: Annotated[datetime | None, Field(alias="lastSubmittedAt")]
+    active_days: Annotated[int, Field(alias="activeDays")] = 0
 
 
 @dataclass(config=MODEL_CONFIG)
@@ -46,3 +47,18 @@ class UsageOverTime:
     total_tokens: Annotated[int, Field(alias="totalTokens")]
     total_cost: Annotated[float, Field(alias="totalCost")]
     by_model: Annotated[dict[str, int], Field(alias="byModel")]
+    by_model_cost: Annotated[dict[str, float], Field(alias="byModelCost")] = Field(default_factory=dict)
+    by_provider_model: Annotated[dict[str, dict[str, int]], Field(alias="byProviderModel")] = Field(
+        default_factory=dict
+    )
+    by_provider_model_cost: Annotated[dict[str, dict[str, float]], Field(alias="byProviderModelCost")] = Field(
+        default_factory=dict
+    )
+
+
+@dataclass(config=MODEL_CONFIG)
+class ProfileUsageDetails:
+    session_count: Annotated[int, Field(alias="sessionCount")] = 0
+    models: list[str] = Field(default_factory=list)
+    providers: list[str] = Field(default_factory=list)
+    mcp_servers: Annotated[list[str], Field(alias="mcpServers")] = Field(default_factory=list)

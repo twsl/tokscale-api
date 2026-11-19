@@ -29,7 +29,7 @@ def get_session(request: Request) -> dict[str, UserInfo | None]:
     except AuthenticationError:
         return {"user": None}
     avatar_url = AnyUrl(user.avatar_url) if user.avatar_url is not None else None
-    return {"user": UserInfo(username=user.username, avatar_url=avatar_url)}
+    return {"user": UserInfo(username=user.username, avatar_url=avatar_url, display_name=user.display_name)}
 
 
 @router.post("/logout", operation_id="logout")
@@ -117,4 +117,6 @@ def poll_device_auth(
 )
 def validate_token(user: Annotated[UserIdentity, Depends(get_current_user)]) -> TokenValidationResponse:
     avatar_url = AnyUrl(user.avatar_url) if user.avatar_url is not None else None
-    return TokenValidationResponse(user=UserInfo(username=user.username, avatar_url=avatar_url))
+    return TokenValidationResponse(
+        user=UserInfo(username=user.username, avatar_url=avatar_url, display_name=user.display_name)
+    )

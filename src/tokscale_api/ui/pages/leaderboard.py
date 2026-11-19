@@ -7,6 +7,7 @@ from nicegui import ui
 from tokscale_api.services.leaderboard_service import LeaderboardService
 from tokscale_api.ui.auth import require_auth
 from tokscale_api.ui.components import format_cost, format_tokens, page_header, stat_card
+from tokscale_api.ui.theme import CHART_COLORS, chart_color
 
 
 def create_leaderboard_page():
@@ -21,6 +22,9 @@ def create_leaderboard_page():
         if isinstance(user_or_redirect, RedirectResponse):
             return user_or_redirect
         user = user_or_redirect
+        settings = ui.context.client.request.app.state.settings
+        if not settings.can_view_leaderboard(user["username"]):
+            return RedirectResponse(url=f"/u/{user['username']}", status_code=302)
 
         page_header(user)
 
@@ -63,7 +67,7 @@ def create_leaderboard_page():
             with ui.card().classes("w-full p-4 mb-5"):
                 ui.echart(
                     {
-                        "color": ["#18181b", "#3f3f46", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8", "#e4e4e7"],
+                        "color": CHART_COLORS,
                         "textStyle": {"color": "#71717a"},
                         "tooltip": {"trigger": "axis"},
                         "legend": {"type": "scroll", "bottom": 0, "textStyle": {"color": "#71717a", "fontSize": 10}},
@@ -89,6 +93,7 @@ def create_leaderboard_page():
                                 "showSymbol": False,
                                 "lineStyle": {"width": 1},
                                 "areaStyle": {"opacity": 0.65},
+                                "itemStyle": {"color": chart_color(index)},
                                 "data": [
                                     (
                                         sum(tokens for name, tokens in daily_by_model.items() if name in other_models)
@@ -98,7 +103,7 @@ def create_leaderboard_page():
                                     for _, daily_by_model in daily_models
                                 ],
                             }
-                            for model in chart_models
+                            for index, model in enumerate(chart_models)
                         ],
                     }
                 ).style("height: 250px")

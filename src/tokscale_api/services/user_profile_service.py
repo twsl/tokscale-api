@@ -1,10 +1,11 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from tokscale_api.core.submission_service import SubmissionStore
 from tokscale_api.core.token_store import TokenStore
-from tokscale_api.models.requests import TokenContributionData
+from tokscale_api.models.requests import DailyContribution, TokenContributionData
 from tokscale_api.models.responses import DeviceStats, TokenMix, UsageOverTime, UserProfile
+from tokscale_api.models.responses.user_profile import ProfileUsageDetails
 
 
 class UserProfileService:
@@ -51,6 +52,10 @@ class UserProfileService:
                 )
         return [(d, t, c, m) for d, (t, c, m) in sorted(contributions.items())]
 
+    def get_user_daily_details(self, username: str, day: date) -> list[DailyContribution]:
+        payloads = self._submission_store.get_user_payloads(username)
+        return [daily for payload in payloads for daily in payload.contributions if daily.date == day]
+
     def get_user_token_mix(self, username: str, period: str = "all") -> TokenMix:
         period_start, period_end = self._parse_period(period)
         payloads = self._submission_store.get_user_payloads(username)
@@ -84,6 +89,7 @@ class UserProfileService:
         devices: dict[str | None, dict[str, int | float | str]] = defaultdict(
             lambda: {"tokens": 0, "cost": 0.0, "count": 0, "name": "Unnamed device"}
         )
+        active_dates: dict[str | None, set[date]] = defaultdict(set)
         for payload in payloads:
             daily_contributions = [
                 daily
@@ -102,6 +108,7 @@ class UserProfileService:
             devices[key]["cost"] = float(devices[key]["cost"]) + sum(daily.totals.cost for daily in daily_contributions)
             devices[key]["count"] = int(devices[key]["count"]) + 1
             devices[key]["name"] = device_name or "Unnamed device"
+            active_dates[key].update(daily.date for daily in daily_contributions if daily.totals.messages > 0)
         return [
             DeviceStats(
                 device_id=device_id,
@@ -110,37 +117,83 @@ class UserProfileService:
                 total_cost=float(stats["cost"]),
                 submission_count=int(stats["count"]),
                 last_submitted_at=None,
+                active_days=len(active_dates[device_id]),
             )
             for device_id, stats in devices.items()
         ]
+
+    def get_user_usage_details(self, username: str) -> ProfileUsageDetails:
+        payloads = self._submission_store.get_user_payloads(username)
+        models: set[str] = set()
+        providers: set[str] = set()
+        mcp_servers: set[str] = set()
+        session_count = 0
+        for payload in payloads:
+            if payload.time_metrics:
+                session_count += payload.time_metrics.session_count
+            mcp_servers.update(payload.mcp_servers or [])
+            for daily in payload.contributions:
+                for source in daily.clients:
+                    models.add(source.model_id)
+                    providers.add(source.client)
+        return ProfileUsageDetails(
+            session_count=session_count,
+            models=sorted(models),
+            providers=sorted(providers),
+            mcp_servers=sorted(mcp_servers),
+        )
 
     def get_user_usage_over_time(self, username: str, period: str = "all") -> list[UsageOverTime]:
         period_start, period_end = self._parse_period(period)
         payloads = self._submission_store.get_user_payloads(username)
         daily_data: dict[date, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        daily_costs: dict[date, float] = defaultdict(float)
+        daily_model_costs: dict[date, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+        daily_provider_models: dict[date, dict[str, dict[str, int]]] = defaultdict(
+            lambda: defaultdict(lambda: defaultdict(int))
+        )
+        daily_provider_model_costs: dict[date, dict[str, dict[str, float]]] = defaultdict(
+            lambda: defaultdict(lambda: defaultdict(float))
+        )
         for payload in payloads:
             for daily in payload.contributions:
                 if period_start and daily.date < period_start:
                     continue
                 if period_end and daily.date > period_end:
                     continue
+                daily_costs[daily.date] += daily.totals.cost
+                if not daily.clients and daily.totals.tokens > 0:
+                    daily_data[daily.date]["Other"] += daily.totals.tokens
+                    daily_model_costs[daily.date]["Other"] += daily.totals.cost
+                    daily_provider_models[daily.date]["Other"]["Other"] += daily.totals.tokens
+                    daily_provider_model_costs[daily.date]["Other"]["Other"] += daily.totals.cost
                 for source in daily.clients:
-                    daily_data[daily.date][source.model_id] += (
+                    source_tokens = (
                         source.tokens.input
                         + source.tokens.output
                         + source.tokens.cache_read
                         + source.tokens.cache_write
                         + source.tokens.reasoning
                     )
+                    provider = source.client or "Other"
+                    daily_data[daily.date][source.model_id] += source_tokens
+                    daily_model_costs[daily.date][source.model_id] += source.cost
+                    daily_provider_models[daily.date][provider][source.model_id] += source_tokens
+                    daily_provider_model_costs[daily.date][provider][source.model_id] += source.cost
         result = []
-        for d, by_model in sorted(daily_data.items()):
-            total = sum(by_model.values())
+        for d in sorted(daily_costs.keys() | daily_data.keys()):
+            by_model = dict(daily_data[d])
             result.append(
                 UsageOverTime(
                     date=d,
-                    total_tokens=total,
-                    total_cost=0.0,
-                    by_model=dict(by_model),
+                    total_tokens=sum(by_model.values()),
+                    total_cost=daily_costs[d],
+                    by_model=by_model,
+                    by_model_cost=dict(daily_model_costs[d]),
+                    by_provider_model={provider: dict(models) for provider, models in daily_provider_models[d].items()},
+                    by_provider_model_cost={
+                        provider: dict(models) for provider, models in daily_provider_model_costs[d].items()
+                    },
                 )
             )
         return result
@@ -161,7 +214,7 @@ class UserProfileService:
 
     @staticmethod
     def _parse_period(period: str) -> tuple[date | None, date | None]:
-        today = date.today()
+        today = datetime.now(UTC).date()
         if period == "all":
             return None, None
         elif period == "month":

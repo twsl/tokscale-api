@@ -1,9 +1,11 @@
-from datetime import date, timedelta
+from calendar import monthrange
+from datetime import UTC, date, datetime, timedelta
 import re
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 
+from tokscale_api.api.dependencies import require_leaderboard_access
 from tokscale_api.models.responses import (
     FrontendLeaderboardResponse,
     LeaderboardEntry,
@@ -17,6 +19,61 @@ LEADERBOARD_PERIOD_PATTERN = r"^(all|month|last-month|this_month|week|custom)$"
 PROFILE_PERIOD_PATTERN = r"^(all|month|week|this-month|last-month)$"
 SORT_BY_PATTERN = r"^(tokens|cost)$"
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
+SEARCH_DIRECTIVE_PATTERN = re.compile(r"\b(client|model):([\w.:\-/]+)", re.IGNORECASE)
+
+
+def _profile_period_range(period: str, today: date) -> tuple[date | None, date | None]:
+    if period == "month":
+        return today - timedelta(days=29), today
+    if period == "week":
+        return today - timedelta(days=6), today
+    if period == "this-month":
+        return today.replace(day=1), today
+    if period == "last-month":
+        period_end = today.replace(day=1) - timedelta(days=1)
+        return period_end.replace(day=1), period_end
+    return None, None
+
+
+def _profile_chart_range(
+    today: date, dates: list[date], period_range: tuple[date | None, date | None]
+) -> dict[str, date]:
+    start, end = period_range
+    if start is not None and end is not None:
+        return {"start": start, "end": end}
+    chart_end = max([today, *dates])
+    target_year = chart_end.year - 1
+    chart_start = date(target_year, chart_end.month, min(chart_end.day, monthrange(target_year, chart_end.month)[1]))
+    return {"start": chart_start, "end": chart_end}
+
+
+def _calculate_intensity(tokens: int, max_tokens: int) -> int:
+    if tokens == 0 or max_tokens == 0:
+        return 0
+    ratio = tokens / max_tokens
+    if ratio >= 0.75:
+        return 4
+    if ratio >= 0.5:
+        return 3
+    if ratio >= 0.25:
+        return 2
+    return 1
+
+
+def _parse_leaderboard_search(search: str) -> tuple[str, list[str], list[str]]:
+    clients: list[str] = []
+    models: list[str] = []
+
+    def remove_directive(match: re.Match[str]) -> str:
+        value = match.group(2).casefold().rstrip(".,;)")
+        if match.group(1).casefold() == "client" and value:
+            clients.append(value)
+        elif value:
+            models.append(value)
+        return ""
+
+    text = SEARCH_DIRECTIVE_PATTERN.sub(remove_directive, search)
+    return " ".join(text.split()).casefold(), clients, models
 
 
 @router.get("/leaderboard", response_model=FrontendLeaderboardResponse, operation_id="getLeaderboard")
@@ -31,9 +88,10 @@ def get_leaderboard(
     to_date: Annotated[str | None, Query(alias="to", pattern=DATE_PATTERN)] = None,
     offset: Annotated[int | None, Query(ge=0)] = None,
 ) -> FrontendLeaderboardResponse:
+    require_leaderboard_access(request)
     period_start = period_end = None
     if period == "last-month":
-        first_this_month = date.today().replace(day=1)
+        first_this_month = datetime.now(UTC).date().replace(day=1)
         period_end = first_this_month - timedelta(days=1)
         period_start = period_end.replace(day=1)
     elif period == "custom":
@@ -57,8 +115,37 @@ def get_leaderboard(
         period_start=period_start,
         period_end=period_end,
     )
-    search_value = search.strip().casefold()
-    filtered_entries = [entry for entry in entries if search_value in entry.username.casefold()]
+    search_value, search_clients, search_models = _parse_leaderboard_search(search)
+    filtered_entries = []
+    for entry in entries:
+        if search_value and not any(
+            search_value in value.casefold() for value in (entry.username, entry.display_name or "")
+        ):
+            continue
+        if search_clients or search_models:
+            sources = [
+                source
+                for payload in request.app.state.submission_store.get_user_payloads(entry.username)
+                for contribution in payload.contributions
+                for source in contribution.clients
+            ]
+            if search_clients and search_models:
+                matches_directives = any(
+                    any(term in source.client.casefold() for term in search_clients)
+                    and any(term in source.model_id.casefold() for term in search_models)
+                    for source in sources
+                )
+            elif search_clients:
+                matches_directives = any(
+                    any(term in source.client.casefold() for term in search_clients) for source in sources
+                )
+            else:
+                matches_directives = any(
+                    any(term in source.model_id.casefold() for term in search_models) for source in sources
+                )
+            if not matches_directives:
+                continue
+        filtered_entries.append(entry)
     page_entries = filtered_entries[requested_offset : requested_offset + limit]
     users = [
         {
@@ -117,6 +204,7 @@ def get_user_rank(
     from_date: Annotated[str | None, Query(alias="from", pattern=DATE_PATTERN)] = None,
     to_date: Annotated[str | None, Query(alias="to", pattern=DATE_PATTERN)] = None,
 ) -> LeaderboardEntry:
+    require_leaderboard_access(request)
     custom_dates = False
     if period == "custom":
         try:
@@ -132,7 +220,7 @@ def get_user_rank(
         period_start = parsed_from
         period_end = parsed_to
     elif period == "last-month":
-        first_this_month = date.today().replace(day=1)
+        first_this_month = datetime.now(UTC).date().replace(day=1)
         period_end = first_this_month - timedelta(days=1)
         period_start = period_end.replace(day=1)
     else:
@@ -176,17 +264,9 @@ def get_user_profile(
         ProfileContribution(date=day, tokens=tokens, cost=cost, messages=messages)
         for day, tokens, cost, messages in service.get_user_contributions(username, period=period)
     ]
-    today = date.today()
-    period_start = period_end = None
-    if period == "month":
-        period_start, period_end = today - timedelta(days=29), today
-    elif period == "week":
-        period_start, period_end = today - timedelta(days=6), today
-    elif period == "this-month":
-        period_start, period_end = today.replace(day=1), today
-    elif period == "last-month":
-        period_end = today.replace(day=1) - timedelta(days=1)
-        period_start = period_end.replace(day=1)
+    today = datetime.now(UTC).date()
+    period_range = _profile_period_range(period, today)
+    period_start, period_end = period_range
 
     daily_data: dict[date, dict[str, Any]] = {}
     payloads = request.app.state.submission_store.get_user_payloads(username)
@@ -309,19 +389,34 @@ def get_user_profile(
         if name != "<synthetic>"
     ]
     dates: list[date] = list(daily_data)
-    date_range = {"start": min(dates), "end": max(dates)} if dates else {"start": None, "end": None}
+    max_tokens = max((int(aggregate["tokens"]) for aggregate in daily_data.values()), default=0)
+    for contribution in graph_contributions:
+        contribution["intensity"] = _calculate_intensity(int(contribution["totals"]["tokens"]), max_tokens)
+    actual_date_range = {"start": min(dates), "end": max(dates)} if dates else {"start": None, "end": None}
+    date_range = (
+        {"start": period_start, "end": period_end}
+        if period_start is not None and period_end is not None
+        else actual_date_range
+    )
+    chart_range = _profile_chart_range(today, dates, period_range)
     token_mix = service.get_user_token_mix(username, period=period)
+    identity = request.app.state.token_store.get_by_username(username)
     total_tokens = sum(int(aggregate["tokens"]) for aggregate in daily_data.values())
     total_cost = sum(float(aggregate["cost"]) for aggregate in daily_data.values())
     total_active_days = sum(aggregate["tokens"] > 0 or aggregate["cost"] > 0 for aggregate in daily_data.values())
     latest_submission = profile.last_submission_at
-    rank = request.app.state.leaderboard_service.get_user_rank(username, period=period)
+    rank = request.app.state.leaderboard_service.get_user_rank(
+        username,
+        period=period,
+        period_start=period_start,
+        period_end=period_end,
+    )
     session_count = sum(payload.time_metrics.session_count for payload in payloads if payload.time_metrics is not None)
     return PublicProfileResponse(
         user={
             "id": username,
             "username": username,
-            "displayName": None,
+            "displayName": identity.display_name if identity else None,
             "avatarUrl": profile.avatar_url,
             "createdAt": None,
             "rank": rank,
@@ -340,7 +435,7 @@ def get_user_profile(
             "sessionCount": session_count if period == "all" else 0,
         },
         dateRange=date_range,
-        chartRange=date_range,
+        chartRange=chart_range,
         period=period,
         updatedAt=latest_submission,
         submissionFreshness=None,

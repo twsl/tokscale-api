@@ -7,6 +7,7 @@ import unicodedata
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
+from tokscale_api.api.dependencies import require_admin
 from tokscale_api.core import AuthenticationError
 from tokscale_api.models.user_identity import UserIdentity
 from tokscale_api.services.group_service import Group, group_json
@@ -56,11 +57,7 @@ def _required_bearer_user(request: Request) -> UserIdentity:
 
 
 def _required_admin(request: Request) -> UserIdentity:
-    user = _required_user(request)
-    admin_usernames = getattr(request.app.state.settings, "admin_usernames", ())
-    if user.username not in admin_usernames:
-        raise HTTPException(status_code=403, detail="Forbidden")
-    return user
+    return require_admin(request)
 
 
 def _group_payload(group: Group, request: Request) -> dict[str, Any]:
@@ -232,7 +229,13 @@ def delete_submitted_data(request: Request) -> dict[str, object]:
 @router.get("/settings/account")
 def settings_account(request: Request) -> dict[str, object]:
     user = _required_user(request)
-    return {"user": {"username": user.username, "avatarUrl": user.avatar_url}}
+    return {
+        "user": {
+            "username": user.username,
+            "displayName": user.display_name,
+            "avatarUrl": user.avatar_url,
+        }
+    }
 
 
 @router.delete("/settings/account")

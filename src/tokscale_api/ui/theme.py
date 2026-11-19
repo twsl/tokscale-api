@@ -16,6 +16,13 @@ NICEGUI_BRAND_COLORS = {
     "info": "#8ea7ff",
 }
 
+CHART_COLORS = ["#60a5fa", "#34d399", "#fb923c", "#22d3ee", "#f472b6", "#facc15", "#a3e635", "#818cf8"]
+
+
+def chart_color(index: int) -> str:
+    return CHART_COLORS[index % len(CHART_COLORS)]
+
+
 THEME_CSS = """
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -252,9 +259,13 @@ body {
 
 .q-page {
     width: 100%;
-    max-width: 1280px;
+    max-width: 1840px;
     margin: 0 auto;
     padding: 1.5rem 1rem 3rem;
+}
+.q-tab-panels, .q-tab-panel {
+    background: transparent !important;
+    color: inherit;
 }
 
 .q-card, .q-btn, .q-field__control, .q-table, .q-chip, .q-banner, .q-menu, .q-dialog__inner > div {
@@ -388,6 +399,400 @@ body {
 }
 .tk-border {
     border-color: var(--border);
+}
+.tk-profile-page {
+    width: 100%;
+    max-width: 1760px;
+    margin: 0 auto;
+}
+.tk-profile-header, .tk-profile-panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+.tk-profile-hero {
+    padding: 1.25rem;
+}
+.tk-profile-name {
+    font-size: 1.7rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+.tk-profile-meta {
+    color: var(--muted-foreground);
+    font-size: 0.9rem;
+}
+.tk-rank-badge {
+    padding: 0.25rem 0.55rem;
+    color: #60a5fa;
+    background: color-mix(in srgb, #2563eb 18%, transparent);
+    border: 1px solid color-mix(in srgb, #3b82f6 48%, transparent);
+    border-radius: 0.5rem;
+}
+.tk-profile-actions .q-btn {
+    min-height: 2.5rem;
+    border: 1px solid var(--border);
+    background: var(--muted);
+    color: var(--foreground);
+    text-transform: none !important;
+}
+.tk-profile-page .q-btn {
+    text-transform: none !important;
+}
+.tk-profile-actions .q-btn.tk-embed-button {
+    background: #2563eb !important;
+    border-color: #2563eb !important;
+    color: #fff !important;
+}
+.tk-profile-actions .q-btn.tk-embed-button .q-btn__content,
+.tk-profile-actions .q-btn.tk-embed-button .q-icon {
+    color: #fff !important;
+}
+.tk-profile-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-top: 1px solid var(--border);
+}
+.tk-profile-metric {
+    min-width: 0;
+    padding: 0.85rem 1.25rem;
+    border-right: 1px solid var(--border);
+}
+.tk-profile-metric:last-child {
+    border-right: 0;
+}
+.tk-profile-metric-label {
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+}
+.tk-profile-metric-value {
+    margin-top: 0.2rem;
+    font-size: 1.65rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+.tk-profile-controls {
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+.tk-profile-tabs, .tk-period-tabs, .tk-segmented {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--muted);
+}
+.tk-profile-page .tk-heatmap-mode, .tk-profile-page .tk-chart-mode {
+    gap: 0.15rem;
+    padding: 0.2rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--muted);
+}
+.tk-profile-page .tk-heatmap-mode .q-btn, .tk-profile-page .tk-chart-mode .q-btn {
+    min-height: 2rem;
+    border-radius: 0.35rem !important;
+    color: var(--muted-foreground);
+    text-transform: none !important;
+}
+.tk-profile-page .tk-heatmap-mode .q-btn.bg-primary {
+    background: var(--background) !important;
+    color: var(--foreground) !important;
+}
+.tk-profile-page .tk-heatmap-mode .q-btn.bg-primary .q-btn__content {
+    color: var(--foreground) !important;
+}
+.tk-profile-page .tk-chart-mode .q-btn.bg-primary {
+    background: color-mix(in srgb, #2563eb 18%, transparent) !important;
+    color: #60a5fa !important;
+}
+.tk-profile-page .tk-chart-mode .q-btn.bg-primary .q-btn__content {
+    color: #60a5fa !important;
+}
+.tk-profile-tabs .q-tab {
+    min-height: 2.5rem;
+    color: var(--muted-foreground);
+    text-transform: none !important;
+}
+.tk-profile-tabs .q-tab__label {
+    text-transform: none !important;
+}
+.tk-profile-tabs .q-tab--active {
+    color: #60a5fa !important;
+    background: color-mix(in srgb, #2563eb 18%, transparent);
+}
+.tk-period-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0.2rem;
+    gap: 0.1rem;
+}
+.q-btn.tk-period-button {
+    min-height: 2rem;
+    border: 0 !important;
+    border-radius: 0.4rem !important;
+    color: var(--muted-foreground) !important;
+}
+.q-btn.tk-period-button--active, .q-btn.tk-period-button--active:hover {
+    background: var(--background) !important;
+    color: var(--foreground) !important;
+}
+.q-btn.tk-period-button--active .q-btn__content, .q-btn.tk-period-button--active .q-icon {
+    color: var(--foreground) !important;
+}
+.tk-profile-grid {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0.85rem;
+}
+.tk-usage-stack {
+    display: flex;
+    min-width: 0;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+.tk-profile-panel {
+    min-width: 0;
+    padding: 1rem;
+}
+.tk-contribution-panel {
+    grid-column: 1;
+    grid-row: 1;
+}
+.tk-day-panel {
+    grid-column: 1;
+    grid-row: 2;
+}
+.tk-panel-title {
+    font-size: 1.2rem;
+    font-weight: 650;
+}
+.tk-panel-description {
+    color: var(--muted-foreground);
+    font-size: 0.9rem;
+}
+.tk-calendar-scroll {
+    overflow-x: auto;
+    padding: 0.5rem 0 0.8rem;
+}
+.tk-calendar-month-row {
+    display: grid;
+    grid-auto-columns: 8px;
+    grid-auto-flow: column;
+    gap: 2px;
+    margin: 0 0 0.45rem 2.1rem;
+}
+.tk-calendar-month {
+    min-width: 3rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+}
+.tk-calendar-body {
+    display: flex;
+    align-items: start;
+    gap: 0.55rem;
+}
+.tk-calendar-weekdays {
+    display: grid;
+    grid-template-rows: repeat(7, 8px);
+    gap: 3px;
+    width: 1.6rem;
+    flex: none;
+    padding-top: 0.05rem;
+    color: var(--muted-foreground);
+    font-size: 0.65rem;
+}
+.tk-heatmap-grid {
+    display: grid;
+    grid-auto-columns: 8px;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(7, 8px);
+    gap: 2px;
+    width: max-content;
+    transform-origin: top left;
+    transition: transform 180ms ease;
+}
+.tk-heatmap-grid--3d {
+    transform: perspective(850px) rotateX(35deg);
+    margin-bottom: -2.2rem;
+}
+.q-btn.tk-calendar-cell {
+    width: 8px !important;
+    min-width: 8px !important;
+    height: 8px !important;
+    min-height: 8px !important;
+    padding: 0 !important;
+    border: 1px solid rgb(255 255 255 / 5%);
+    border-radius: 2px !important;
+    box-shadow: none;
+    transition: transform 100ms ease, filter 100ms ease;
+}
+.q-btn.tk-calendar-cell .q-btn__content {
+    display: none;
+}
+.q-btn.tk-calendar-cell:hover {
+    z-index: 1;
+    filter: brightness(1.3);
+    transform: scale(1.25);
+}
+.tk-heatmap-grid--3d .q-btn.tk-calendar-cell[data-level="3"],
+.tk-heatmap-grid--3d .q-btn.tk-calendar-cell[data-level="4"] {
+    box-shadow: 0 2px 3px rgb(0 0 0 / 40%);
+    transform: translateY(-2px);
+}
+.tk-heatmap-legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+}
+.tk-heatmap-swatches {
+    display: flex;
+    gap: 0.25rem;
+}
+.tk-heatmap-swatch {
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 3px;
+}
+.tk-chart-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--border);
+}
+.tk-chart-controls .q-toggle {
+    margin-left: auto;
+}
+.tk-breakdown-metrics, .tk-fact-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    margin-top: 0.85rem;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+.tk-fact-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tk-breakdown-metric, .tk-fact {
+    min-width: 0;
+    padding: 0.7rem 0.8rem;
+    border-right: 1px solid var(--border);
+}
+.tk-breakdown-metric:last-child, .tk-fact:last-child {
+    border-right: 0;
+}
+.tk-breakdown-label, .tk-fact-label {
+    color: var(--muted-foreground);
+    font-size: 0.8rem;
+}
+.tk-breakdown-value, .tk-fact-value {
+    overflow-wrap: anywhere;
+    margin-top: 0.15rem;
+    font-weight: 600;
+}
+.tk-token-mix-bar {
+    display: flex;
+    width: 100%;
+    height: 0.8rem;
+    overflow: hidden;
+    gap: 2px;
+    border-radius: 9999px;
+    background: var(--muted);
+}
+.tk-token-mix-segment {
+    min-width: 2px;
+    height: 100%;
+    border-radius: 9999px;
+}
+.tk-token-mix-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+    gap: 0.75rem;
+}
+.tk-token-mix-item {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+.tk-token-mix-swatch {
+    width: 0.65rem;
+    height: 0.65rem;
+    flex: none;
+    margin-top: 0.3rem;
+    border-radius: 2px;
+}
+.tk-data-table .q-table__container, .tk-data-table .q-table {
+    background: transparent;
+}
+.tk-data-table .q-table th, .tk-data-table .q-table td {
+    border-color: var(--border) !important;
+}
+@media (max-width: 900px) {
+    .tk-profile-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .tk-contribution-panel, .tk-day-panel, .tk-usage-stack {
+        grid-column: 1;
+        grid-row: auto;
+    }
+    .tk-profile-controls {
+        align-items: stretch;
+        flex-direction: column;
+    }
+    .tk-period-tabs {
+        justify-content: space-between;
+    }
+}
+@media (max-width: 600px) {
+    .tk-profile-hero {
+        padding: 0.9rem;
+    }
+    .tk-profile-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tk-profile-metric:nth-child(2) {
+        border-right: 0;
+    }
+    .tk-profile-metric:nth-child(-n + 2) {
+        border-bottom: 1px solid var(--border);
+    }
+    .tk-profile-metric-value {
+        font-size: 1.35rem;
+    }
+    .tk-profile-actions {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+    .tk-profile-actions .q-btn, .tk-profile-actions .q-link {
+        flex: 1;
+    }
+    .tk-fact-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tk-fact:nth-child(2) {
+        border-right: 0;
+    }
+    .tk-fact:nth-child(-n + 2) {
+        border-bottom: 1px solid var(--border);
+    }
+    .tk-token-mix-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tk-chart-controls .q-toggle {
+        margin-left: 0;
+    }
 }
 </style>
 """

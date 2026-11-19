@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from tokscale_api.core.submission_service import SubmissionStore, UserAggregate
 from tokscale_api.core.token_store import TokenStore
@@ -22,15 +22,24 @@ class LeaderboardService:
     ) -> list[LeaderboardEntry]:
         if period_start is None and period_end is None:
             period_start, period_end = self._parse_period(period)
-        aggregates = self._submission_store.get_leaderboard_data(period_start, period_end, sort_by)
+        aggregates = self._ordered_aggregates(period_start, period_end, sort_by)
         entries = []
-        for idx, agg in enumerate(aggregates[offset : offset + limit], start=offset + 1):
+        previous_total: int | float | None = None
+        current_rank = 0
+        for position, agg in enumerate(aggregates, start=1):
+            primary_total = agg.total_cost if sort_by == "cost" else agg.total_tokens
+            if period != "all" or position == 1 or primary_total != previous_total:
+                current_rank = position
+            previous_total = primary_total
+            if position <= offset or position > offset + limit:
+                continue
             user = self._token_store.get_by_username(agg.username)
             entries.append(
                 LeaderboardEntry(
-                    rank=idx,
+                    rank=current_rank,
                     username=agg.username,
                     user_id=agg.username,
+                    display_name=user.display_name if user else None,
                     avatar_url=user.avatar_url if user else None,
                     total_tokens=agg.total_tokens,
                     total_cost=agg.total_cost,
@@ -61,11 +70,33 @@ class LeaderboardService:
     ) -> int | None:
         if period_start is None and period_end is None:
             period_start, period_end = self._parse_period(period)
-        aggregates = self._submission_store.get_leaderboard_data(period_start, period_end, sort_by)
-        for idx, agg in enumerate(aggregates, start=1):
+        aggregates = self._ordered_aggregates(period_start, period_end, sort_by)
+        previous_total: int | float | None = None
+        current_rank = 0
+        for position, agg in enumerate(aggregates, start=1):
+            primary_total = agg.total_cost if sort_by == "cost" else agg.total_tokens
+            if period != "all" or position == 1 or primary_total != previous_total:
+                current_rank = position
+            previous_total = primary_total
             if agg.username == username:
-                return idx
+                return current_rank
         return None
+
+    def _ordered_aggregates(
+        self,
+        period_start: date | None,
+        period_end: date | None,
+        sort_by: str,
+    ) -> list[UserAggregate]:
+        return sorted(
+            self._submission_store.get_leaderboard_data(period_start, period_end, sort_by),
+            key=lambda aggregate: (
+                -(aggregate.total_cost if sort_by == "cost" else aggregate.total_tokens),
+                -(aggregate.total_tokens if sort_by == "cost" else aggregate.total_cost),
+                aggregate.username.casefold(),
+                aggregate.username,
+            ),
+        )
 
     def get_usage_summary(self, period: str = "all") -> tuple[dict[str, int], list[tuple[date, dict[str, int]]]]:
         period_start, period_end = self._parse_period(period)
@@ -91,14 +122,15 @@ class LeaderboardService:
 
     @staticmethod
     def _parse_period(period: str) -> tuple[date | None, date | None]:
-        today = date.today()
+        today = datetime.now(UTC).date()
         if period == "all":
             return None, None
-        elif period == "month":
-            return today - timedelta(days=30), today
-        elif period == "this_month":
+        elif period in {"month", "this_month", "this-month"}:
             return today.replace(day=1), today
+        elif period == "last-month":
+            period_end = today.replace(day=1) - timedelta(days=1)
+            return period_end.replace(day=1), period_end
         elif period == "week":
-            return today - timedelta(days=7), today
+            return today - timedelta(days=6), today
         else:
             return None, None

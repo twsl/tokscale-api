@@ -1,0 +1,38 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Tokscale: NiceGUI",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "tokscale_api.cli",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "REQUIRE_OAUTH": "false",
+                "TOKSCALE_API_URL": "http://localhost:3000",
+                "TOKSCALE_DATABASE_URL": "sqlite:///tokscale-api-local.db",
+                "TOKSCALE_HOST": "127.0.0.1",
+                "TOKSCALE_PORT": "3000",
+                "TOKSCALE_BOOTSTRAP_TOKEN": "tt_local_review",
+                "TOKSCALE_BOOTSTRAP_USERNAME": "local-review"
+            },
+            "justMyCode": true
+        },
+        {
+            "name": "Tokscale: NiceGUI (Github)",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "tokscale_api.cli",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "REQUIRE_OAUTH": "true",
+                "USE_GITHUB_OAUTH": "true",
+                "TOKSCALE_API_URL": "http://localhost:3001",
+                "TOKSCALE_DATABASE_URL": "sqlite:///tokscale-api.db",
+                "TOKSCALE_HOST": "127.0.0.1",
+                "TOKSCALE_PORT": "3001"
+            },
+            "justMyCode": true
+        }
+    ]
+}

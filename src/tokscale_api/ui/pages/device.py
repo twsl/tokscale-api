@@ -50,7 +50,7 @@ def create_device_page():
                 .props("outlined autofocus")
                 .classes("w-80 max-w-full uppercase")
             )
-            status = ui.label().classes("mt-4 text-red-600")
+            status = ui.label().classes("tk-status tk-status--error mt-4")
 
             def submit_code() -> None:
                 normalized_code = _format_user_code(code_input.value or "")
@@ -70,7 +70,7 @@ def create_device_page():
                         status.text = "Unable to authorize this device"
                         return
                     ui.label(f"Device authorized for @{_display_username(current_user)}.").classes(
-                        "mt-4 text-green-700 font-medium"
+                        "tk-status tk-status--success mt-4 font-medium"
                     )
                     return
 

@@ -8,8 +8,21 @@ from nicegui import ui
 from tokscale_api.models.responses.user_profile import TokenMix, UsageOverTime
 from tokscale_api.services.leaderboard_service import LeaderboardService
 from tokscale_api.services.user_profile_service import UserProfileService
-from tokscale_api.ui.components import format_cost, format_tokens, page_header, user_avatar
-from tokscale_api.ui.theme import CHART_COLORS, chart_color
+from tokscale_api.ui.components import data_table, page_header, user_avatar
+from tokscale_api.ui.theme import (
+    CHART_COLORS,
+    CHART_DARK_AXIS_LINE,
+    CHART_DARK_SPLIT_LINE,
+    CHART_DARK_TEXT_MUTED,
+    HEATMAP_COLORS,
+    chart_color,
+)
+from tokscale_api.utils import (
+    echart_number_formatter,
+    echart_tooltip_formatter,
+    format_cost,
+    format_tokens,
+)
 
 PERIOD_OPTIONS = {
     "all": "Lifetime",
@@ -20,12 +33,6 @@ PERIOD_OPTIONS = {
 }
 HEATMAP_RANGES = {"3m": "Recent 3 months", "6m": "Recent 6 months", "year": "Recent year", "all": "All time"}
 HEATMAP_COLOR_OPTIONS = {"Blue": "Blue", "Green": "Green", "Orange": "Orange"}
-HEATMAP_COLORS = {
-    "Blue": ["#151922", "#18365b", "#1c4f8a", "#216bc0", "#4b9bff"],
-    "Green": ["#151922", "#183f32", "#1b6545", "#23895b", "#42c783"],
-    "Orange": ["#151922", "#56391d", "#8a4c1c", "#bd641d", "#f39b45"],
-}
-TOKEN_MIX_COLORS = ["#60a5fa", "#34d399", "#ec4899", "#f59e0b", "#d4d4d8"]
 
 
 def _render_metric(label: str, value: str, classes: str = "") -> None:
@@ -63,17 +70,20 @@ def _render_token_mix(token_mix: TokenMix) -> None:
             return
 
         with ui.element("div").classes("tk-token-mix-bar mt-4").props('role="img" aria-label="Token mix distribution"'):
-            for (name, amount), color in zip(categories, TOKEN_MIX_COLORS, strict=True):
+            for index, (name, amount) in enumerate(categories):
                 percentage = amount / total_mix * 100
                 if amount:
-                    ui.element("span").classes("tk-token-mix-segment").props(
-                        f'title="{name}: {format_tokens(amount)} ({percentage:.1f}%)"'
-                    ).style(f"flex-basis:{percentage:.4f}%;background-color:{color}")
+                    segment = (
+                        ui.element("span")
+                        .classes(f"tk-token-mix-segment tk-mix-{index}")
+                        .style(f"width:{percentage:.4f}%")
+                    )
+                    segment.props(f'title="{name}: {format_tokens(amount)} ({percentage:.1f}%)"')
         with ui.element("div").classes("tk-token-mix-grid mt-4"):
-            for (name, amount), color in zip(categories, TOKEN_MIX_COLORS, strict=True):
+            for index, (name, amount) in enumerate(categories):
                 percentage = amount / total_mix * 100
                 with ui.element("div").classes("tk-token-mix-item"):
-                    ui.element("span").classes("tk-token-mix-swatch").style(f"background-color:{color}")
+                    ui.element("span").classes(f"tk-token-mix-swatch tk-mix-{index}")
                     with ui.column().classes("gap-0"):
                         ui.label(name).classes("tk-muted text-sm")
                         ui.label(f"{format_tokens(amount)}  {percentage:.1f}%").classes("text-sm font-semibold")
@@ -140,20 +150,27 @@ def _usage_chart_options(
     return {
         "color": CHART_COLORS,
         "animationDuration": 250,
-        "tooltip": {"trigger": "axis"},
-        "legend": {"type": "scroll", "bottom": 0, "textStyle": {"color": "#a1a1aa", "fontSize": 10}},
+        "tooltip": {
+            "trigger": "axis",
+            ":formatter": echart_tooltip_formatter(metric),
+        },
+        "legend": {"type": "scroll", "bottom": 0, "textStyle": {"color": CHART_DARK_TEXT_MUTED, "fontSize": 10}},
         "grid": {"left": 52, "right": 16, "top": 20, "bottom": 46},
         "xAxis": {
             "type": "category",
             "data": [day.isoformat() for day in dates],
             "boundaryGap": False,
-            "axisLabel": {"hideOverlap": True, "color": "#a1a1aa", "fontSize": 10},
-            "axisLine": {"lineStyle": {"color": "#27272a"}},
+            "axisLabel": {"hideOverlap": True, "color": CHART_DARK_TEXT_MUTED, "fontSize": 10},
+            "axisLine": {"lineStyle": {"color": CHART_DARK_AXIS_LINE}},
         },
         "yAxis": {
             "type": "value",
-            "axisLabel": {"color": "#a1a1aa", "fontSize": 10},
-            "splitLine": {"lineStyle": {"color": "#1f2025"}},
+            "axisLabel": {
+                "color": CHART_DARK_TEXT_MUTED,
+                "fontSize": 10,
+                ":formatter": echart_number_formatter(metric),
+            },
+            "splitLine": {"lineStyle": {"color": CHART_DARK_SPLIT_LINE}},
         },
         "series": series,
     }
@@ -223,10 +240,12 @@ def render_user_profile(
                         ui.button("Copy URL", icon="content_copy", on_click=lambda: _copy_text(profile_url)).props(
                             "outline"
                         )
-                    ui.button("Embed", icon="code", on_click=embed_dialog.open).props(
-                        "color=blue-7 text-color=white"
-                    ).classes("tk-embed-button")
-                    ui.button("Share", icon="share", on_click=_copy_current_url).props("outline")
+                    ui.button("Embed", icon="code", on_click=embed_dialog.open).props("unelevated").classes(
+                        "tk-embed-button"
+                    )
+                    ui.button("Share", icon="share", on_click=_copy_current_url).classes("tk-button-secondary").props(
+                        "outline"
+                    )
                     ui.link("GitHub", f"https://github.com/{profile.username}").props(
                         'target="_blank" rel="noopener noreferrer"'
                     ).classes("q-btn q-btn-item non-selectable no-outline row inline items-center q-btn--outline")
@@ -283,8 +302,8 @@ def render_user_profile(
                     with ui.row().classes("tk-heatmap-legend w-full"):
                         ui.label("Low")
                         with ui.row().classes("tk-heatmap-swatches"):
-                            for color in HEATMAP_COLORS["Blue"]:
-                                ui.element("span").classes("tk-heatmap-swatch").style(f"background:{color}")
+                            for level in range(5):
+                                ui.element("span").classes(f"tk-heatmap-swatch tk-heatmap-level-{level}")
                         ui.label("High")
 
                 with ui.element("section").classes("tk-profile-panel tk-day-panel"):
@@ -301,8 +320,10 @@ def render_user_profile(
                                     f"Model activity for {selected_period_label.lower()}, grouped by model."
                                 ).classes("tk-panel-description")
                             with ui.column().classes("items-end gap-0"):
-                                ui.label("Range total tokens").classes("tk-profile-meta")
-                                ui.label(format_tokens(profile.total_tokens)).classes("text-xl font-bold")
+                                range_metric_label = ui.label("Range total tokens").classes("tk-profile-meta")
+                                range_metric_value = ui.label(format_tokens(profile.total_tokens)).classes(
+                                    "text-xl font-bold"
+                                )
                         with ui.row().classes("tk-chart-controls w-full"):
                             metric_toggle = (
                                 ui.toggle({"tokens": "Tokens", "cost": "Cost"}, value="tokens")
@@ -328,7 +349,7 @@ def render_user_profile(
                             ui.element("q-intersection").props("once") as below_fold_intersection,
                             below_fold_intersection.add_slot("hidden"),
                         ):
-                            ui.element("div").style("height:1px")
+                            ui.element("div").classes("tk-intersection-spacer")
                     with ui.element("div").classes("w-full") as usage_below_fold_host:
                         pass
                     _render_token_mix(token_mix)
@@ -338,7 +359,7 @@ def render_user_profile(
                 ui.label(f"Model totals for {selected_period_label.lower()}.").classes("tk-panel-description mt-1 mb-3")
                 model_rows = _model_rows(usage_data)
                 if model_rows:
-                    with ui.table(
+                    with data_table(
                         columns=[
                             {"name": "model", "label": "Model", "field": "model", "align": "left"},
                             {"name": "tokens", "label": "Tokens", "field": "tokens", "align": "right"},
@@ -347,7 +368,7 @@ def render_user_profile(
                         ],
                         rows=model_rows,
                         row_key="model",
-                    ).classes("w-full tk-data-table"):
+                    ):
                         pass
                 else:
                     ui.label("No model usage data available").classes("tk-muted")
@@ -421,7 +442,8 @@ def render_user_profile(
         calendar_days = [first_day + timedelta(days=index) for index in range(week_count * 7)]
         values_by_day = {item[0]: item[1] for item in contributions}
         max_tokens = max(values_by_day.values(), default=0)
-        palette = HEATMAP_COLORS.get(color_select.value if color_select is not None else "Blue", HEATMAP_COLORS["Blue"])
+        palette_name = color_select.value if color_select is not None else "Blue"
+        palette_name = palette_name if palette_name in HEATMAP_COLORS else "Blue"
         with calendar_host:
             with ui.element("div").classes("tk-calendar-month-row"):
                 for week_index in range(week_count):
@@ -433,7 +455,7 @@ def render_user_profile(
                 with ui.element("div").classes("tk-calendar-weekdays"):
                     for label in ("Mon", "", "Wed", "", "Fri", "", ""):
                         ui.label(label)
-                grid_classes = "tk-heatmap-grid"
+                grid_classes = f"tk-heatmap-grid tk-heatmap--{palette_name.lower()}"
                 if calendar_mode["value"] == "3d":
                     grid_classes += " tk-heatmap-grid--3d"
                 with ui.element("div").classes(grid_classes) as calendar_grid:
@@ -448,7 +470,7 @@ def render_user_profile(
                             if amount <= 0 or max_tokens <= 0
                             else min(4, max(1, (amount * 4 + max_tokens - 1) // max_tokens))
                         )
-                        label = f"{day:%b %d, %Y}: {amount:,} tokens"
+                        label = f"{day:%b %d, %Y}: {format_tokens(amount)}"
                         cell = ui.button(on_click=lambda _, selected=day: render_day_breakdown(selected)).props(
                             "flat dense unelevated"
                         )
@@ -456,24 +478,32 @@ def render_user_profile(
                         if day == selected_day["value"]:
                             cell.classes(add="tk-calendar-cell--selected")
                         cell.props(f'data-level="{level}" aria-label="{label}" title="{label}"')
-                        cell.style(f"background-color:{palette[level]}")
+                        cell.classes(f"tk-calendar-cell tk-calendar-level-{level}")
 
     def update_chart(_: Any = None) -> None:
         chart_host.clear()
+        metric = metric_toggle.value
         smoothing = int(smoothing_select.value)
         options = _usage_chart_options(
             usage_data,
-            metric_toggle.value,
+            metric,
             smoothing,
             newest_checkbox.value,
             provider_select.value,
         )
+        range_total = (
+            sum(usage.total_cost for usage in usage_data)
+            if metric == "cost"
+            else sum(usage.total_tokens for usage in usage_data)
+        )
+        range_metric_label.text = f"Range total {metric}"
+        range_metric_value.text = format_cost(range_total) if metric == "cost" else format_tokens(int(range_total))
         if not options:
             with chart_host:
                 ui.label("No usage data available").classes("tk-muted py-12")
             return
         with chart_host:
-            ui.echart(options).style("width:100%;height:360px")
+            ui.echart(options).classes("tk-chart")
 
     def update_calendar_mode(event: Any) -> None:
         calendar_mode["value"] = event.value
@@ -523,7 +553,7 @@ def render_user_profile(
                 ui.label("Devices · all-time").classes("tk-panel-title")
                 ui.label("Usage by device").classes("tk-panel-description")
             if devices:
-                with ui.table(
+                with data_table(
                     columns=[
                         {"name": "device", "label": "Device", "field": "device", "align": "left"},
                         {"name": "tokens", "label": "Tokens", "field": "tokens", "align": "right"},
@@ -540,7 +570,7 @@ def render_user_profile(
                         for device in devices
                     ],
                     row_key="device",
-                ).classes("w-full tk-data-table"):
+                ):
                     pass
             else:
                 ui.label("No device data available").classes("tk-muted")

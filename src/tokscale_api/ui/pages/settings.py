@@ -30,11 +30,11 @@ def create_settings_page() -> None:
                     "Validate API token",
                     icon="verified",
                     on_click=lambda: ui.navigate.to("/api/auth/token"),
-                ).props("outline")
+                ).classes("tk-button-secondary").props("outline")
             ui.button(
                 "Sign out",
                 icon="logout",
                 on_click=lambda: ui.run_javascript(
                     "fetch('/api/auth/logout', {method: 'POST'}).then(() => window.location.assign('/login'))"
                 ),
-            ).props("color=negative outline")
+            ).classes("tk-button-danger").props("outline")

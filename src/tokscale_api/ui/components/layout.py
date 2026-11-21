@@ -8,26 +8,6 @@ def _username(user: object) -> str | None:
     return str(value) if value else None
 
 
-def format_tokens(tokens: int) -> str:
-    if tokens >= 1_000_000_000_000:
-        return f"{tokens / 1_000_000_000_000:.2f}T"
-    elif tokens >= 1_000_000_000:
-        return f"{tokens / 1_000_000_000:.2f}B"
-    elif tokens >= 1_000_000:
-        return f"{tokens / 1_000_000:.2f}M"
-    elif tokens >= 1_000:
-        return f"{tokens / 1_000:.2f}K"
-    return str(tokens)
-
-
-def format_cost(cost: float) -> str:
-    if cost >= 1_000_000:
-        return f"${cost / 1_000_000:.2f}M"
-    elif cost >= 1_000:
-        return f"${cost / 1_000:.2f}K"
-    return f"${cost:.2f}"
-
-
 def page_header(user: object | None = None):
     ui.colors(**NICEGUI_BRAND_COLORS)
     username = _username(user) if user else None
@@ -60,6 +40,13 @@ def stat_card(label: str, value: str, icon: str | None = None, classes: str = ""
             ui.icon(icon).classes("text-xl mb-1")
         ui.label(label).classes("text-sm tk-muted")
         ui.label(value).classes("text-xl font-bold")
+
+
+def data_table(columns: list[dict[str, object]], rows: list[dict[str, object]], row_key: str):
+    table = ui.table(columns=columns, rows=rows, row_key=row_key)
+    table.classes("tk-data-table w-full text-sm")
+    table.props("flat dense")
+    return table
 
 
 def user_avatar(avatar_url: str | None, username: str, size: str = "md"):

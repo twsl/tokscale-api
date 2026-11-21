@@ -17,6 +17,18 @@ NICEGUI_BRAND_COLORS = {
 }
 
 CHART_COLORS = ["#60a5fa", "#34d399", "#fb923c", "#22d3ee", "#f472b6", "#facc15", "#a3e635", "#818cf8"]
+CHART_TEXT_MUTED = "#71717a"
+CHART_DARK_TEXT_MUTED = "#a1a1aa"
+CHART_AXIS_LINE = "#d4d4d8"
+CHART_DARK_AXIS_LINE = "#27272a"
+CHART_SPLIT_LINE = "#e4e4e7"
+CHART_DARK_SPLIT_LINE = "#1f2025"
+TOKEN_MIX_COLORS = ["#60a5fa", "#34d399", "#ec4899", "#f59e0b", "#d4d4d8"]
+HEATMAP_COLORS = {
+    "Blue": ["#151922", "#18365b", "#1c4f8a", "#216bc0", "#4b9bff"],
+    "Green": ["#151922", "#183f32", "#1b6545", "#23895b", "#42c783"],
+    "Orange": ["#151922", "#5c3218", "#94501d", "#c86f21", "#f59e0b"],
+}
 
 
 def chart_color(index: int) -> str:
@@ -253,6 +265,11 @@ html, body, #q-app, .nicegui-content, .q-layout, .q-page-container, .q-page {
     color: var(--foreground);
 }
 
+a {
+    color: var(--foreground);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
+}
 body {
     font-family: 'Nunito', ui-sans-serif, sans-serif, system-ui;
 }
@@ -270,6 +287,44 @@ body {
 
 .q-card, .q-btn, .q-field__control, .q-table, .q-chip, .q-banner, .q-menu, .q-dialog__inner > div {
     border-radius: var(--radius) !important;
+}
+.q-btn {
+    min-height: 2.25rem;
+    padding: 0.5rem 0.75rem;
+    color: var(--foreground);
+    font-weight: 600;
+    text-transform: none !important;
+}
+.q-btn--outline {
+    border-color: var(--border) !important;
+}
+.q-btn--flat {
+    color: var(--foreground);
+}
+.q-field__control {
+    min-height: 2.5rem;
+}
+.q-field__label,
+.q-field__native,
+.q-field__input,
+.q-field__marginal {
+    font-size: 0.875rem;
+}
+.q-dialog__inner > div {
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border: 1px solid var(--border);
+}
+.q-toggle {
+    color: var(--foreground);
+}
+.q-toggle__label {
+    color: var(--foreground);
+    font-size: 0.875rem;
+}
+.q-checkbox,
+.q-radio {
+    color: var(--foreground);
 }
 
 .bg-primary {
@@ -356,15 +411,43 @@ body {
     border: 1px solid var(--border);
     box-shadow: none !important;
 }
-.q-table thead tr, .q-table th, .q-table td, .q-table__card {
+.tk-data-table {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+    color: var(--card-foreground);
+}
+.tk-data-table .q-table__container,
+.tk-data-table .q-table {
+    background: transparent;
+}
+.tk-data-table .q-table thead tr,
+.tk-data-table .q-table th,
+.tk-data-table .q-table td,
+.tk-data-table .q-table__card {
     border-color: var(--border) !important;
 }
-.q-table th {
+.tk-data-table .q-table th {
+    height: 44px;
+    padding: 0.625rem 1rem;
     color: var(--muted-foreground);
-    font-weight: 600;
+    background: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 700;
 }
-.q-table tbody tr:hover {
+.tk-data-table .q-table td {
+    height: 52px;
+    padding: 0.625rem 1rem;
+}
+.tk-data-table .q-table tbody tr {
+    transition: background-color 120ms ease;
+}
+.tk-data-table .q-table tbody tr:hover {
     background: var(--accent);
+}
+.tk-data-table .q-table tbody tr:last-child td {
+    border-bottom: 0;
 }
 .q-pagination .q-btn--active, .q-item.q-manual-focusable--focused, .q-item:hover {
     background: var(--accent) !important;
@@ -394,6 +477,16 @@ body {
 .tk-muted {
     color: var(--muted-foreground);
 }
+.tk-status {
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.tk-status--error {
+    color: var(--negative, var(--destructive));
+}
+.tk-status--success {
+    color: var(--q-positive);
+}
 .tk-surface {
     background: var(--muted);
 }
@@ -422,11 +515,14 @@ body {
     color: var(--muted-foreground);
     font-size: 0.9rem;
 }
+.tk-intersection-spacer {
+    height: 1px;
+}
 .tk-rank-badge {
     padding: 0.25rem 0.55rem;
-    color: #60a5fa;
-    background: color-mix(in srgb, #2563eb 18%, transparent);
-    border: 1px solid color-mix(in srgb, #3b82f6 48%, transparent);
+    color: var(--q-info);
+    background: color-mix(in srgb, var(--q-info) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--q-info) 48%, transparent);
     border-radius: 0.5rem;
 }
 .tk-profile-actions .q-btn {
@@ -440,13 +536,13 @@ body {
     text-transform: none !important;
 }
 .tk-profile-actions .q-btn.tk-embed-button {
-    background: #2563eb !important;
-    border-color: #2563eb !important;
-    color: #fff !important;
+    background: var(--primary) !important;
+    border-color: var(--primary) !important;
+    color: var(--primary-foreground) !important;
 }
 .tk-profile-actions .q-btn.tk-embed-button .q-btn__content,
 .tk-profile-actions .q-btn.tk-embed-button .q-icon {
-    color: #fff !important;
+    color: var(--primary-foreground) !important;
 }
 .tk-profile-summary {
     display: grid;
@@ -477,7 +573,8 @@ body {
     gap: 0.75rem;
     margin: 1rem 0;
 }
-.tk-profile-tabs, .tk-period-tabs, .tk-segmented {
+.tk-profile-tabs, .tk-period-tabs, .tk-segmented,
+.tk-leaderboard-tabs {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--muted);
@@ -503,11 +600,57 @@ body {
     color: var(--foreground) !important;
 }
 .tk-profile-page .tk-chart-mode .q-btn.bg-primary {
-    background: color-mix(in srgb, #2563eb 18%, transparent) !important;
-    color: #60a5fa !important;
+    background: color-mix(in srgb, var(--q-info) 18%, transparent) !important;
+    color: var(--q-info) !important;
 }
 .tk-profile-page .tk-chart-mode .q-btn.bg-primary .q-btn__content {
-    color: #60a5fa !important;
+    color: var(--q-info) !important;
+}
+.tk-leaderboard-tabs {
+    width: fit-content;
+    display: flex;
+    align-items: center;
+    padding: 0.2rem;
+    gap: 0.1rem;
+}
+.tk-leaderboard-tabs .tk-profile-tab {
+    min-height: 2rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+}
+.tk-leaderboard-tabs .tk-profile-tab--active,
+.tk-leaderboard-tabs .tk-profile-tab--active:hover {
+    background: var(--background);
+    color: var(--foreground);
+}
+.tk-control {
+    border-radius: var(--radius);
+}
+.tk-button-primary,
+.tk-profile-actions .q-btn.tk-embed-button {
+    background: var(--primary) !important;
+    border: 1px solid var(--primary) !important;
+    color: var(--primary-foreground) !important;
+}
+.tk-button-primary .q-btn__content,
+.tk-profile-actions .q-btn.tk-embed-button .q-btn__content,
+.tk-profile-actions .q-btn.tk-embed-button .q-icon {
+    color: var(--primary-foreground) !important;
+}
+.tk-button-secondary,
+.tk-profile-actions .tk-button-secondary {
+    background: var(--secondary) !important;
+    border: 1px solid var(--border) !important;
+    color: var(--foreground) !important;
+}
+.tk-button-danger {
+    background: transparent !important;
+    border: 1px solid var(--destructive) !important;
+    color: var(--destructive) !important;
+}
+.tk-button-danger:hover {
+    background: color-mix(in srgb, var(--destructive) 12%, transparent) !important;
 }
 .tk-profile-tabs .q-tab {
     min-height: 2.5rem;
@@ -518,8 +661,8 @@ body {
     text-transform: none !important;
 }
 .tk-profile-tabs .q-tab--active {
-    color: #60a5fa !important;
-    background: color-mix(in srgb, #2563eb 18%, transparent);
+    color: var(--q-info) !important;
+    background: color-mix(in srgb, var(--q-info) 18%, transparent);
 }
 .tk-period-tabs {
     display: flex;
@@ -620,12 +763,27 @@ body {
     transform: perspective(850px) rotateX(35deg);
     margin-bottom: -2.2rem;
 }
+.tk-chart,
+.tk-chart--small {
+    width: 100%;
+}
+.tk-chart {
+    height: 360px;
+}
+.tk-chart--small {
+    height: 250px;
+}
+.tk-chart--local {
+    width: 100%;
+    height: 280px;
+}
 .q-btn.tk-calendar-cell {
     width: 8px !important;
     min-width: 8px !important;
     height: 8px !important;
     min-height: 8px !important;
     padding: 0 !important;
+    background: var(--tk-calendar-color, var(--muted));
     border: 1px solid rgb(255 255 255 / 5%);
     border-radius: 2px !important;
     box-shadow: none;
@@ -711,10 +869,68 @@ body {
     background: var(--muted);
 }
 .tk-token-mix-segment {
+    width: var(--tk-mix-size, 0%);
     min-width: 2px;
     height: 100%;
     border-radius: 9999px;
+    background: var(--tk-swatch, var(--chart-1));
 }
+.tk-mix-0,
+.tk-mix-0:before {
+    background: var(--q-info);
+}
+.tk-mix-1,
+.tk-mix-1:before {
+    background: #34d399;
+}
+.tk-mix-2,
+.tk-mix-2:before {
+    background: #ec4899;
+}
+.tk-mix-3,
+.tk-mix-3:before {
+    background: #f59e0b;
+}
+.tk-mix-4,
+.tk-mix-4:before {
+    background: #d4d4d8;
+}
+.tk-token-mix-swatch {
+    background: var(--tk-swatch, var(--chart-1));
+}
+.tk-heatmap-swatch {
+    background: var(--muted);
+}
+.tk-heatmap-level-0 { background: #151922; }
+.tk-heatmap-level-1 { background: #18365b; }
+.tk-heatmap-level-2 { background: #1c4f8a; }
+.tk-heatmap-level-3 { background: #216bc0; }
+.tk-heatmap-level-4 { background: #4b9bff; }
+.tk-heatmap-grid--green .tk-calendar-level-0,
+.tk-heatmap--green .tk-heatmap-level-0 { background: #151922; }
+.tk-heatmap-grid--green .tk-calendar-level-1,
+.tk-heatmap--green .tk-heatmap-level-1 { background: #183f32; }
+.tk-heatmap-grid--green .tk-calendar-level-2,
+.tk-heatmap--green .tk-heatmap-level-2 { background: #1b6545; }
+.tk-heatmap-grid--green .tk-calendar-level-3,
+.tk-heatmap--green .tk-heatmap-level-3 { background: #23895b; }
+.tk-heatmap-grid--green .tk-calendar-level-4,
+.tk-heatmap--green .tk-heatmap-level-4 { background: #42c783; }
+.tk-heatmap-grid--orange .tk-calendar-level-0,
+.tk-heatmap--orange .tk-heatmap-level-0 { background: #151922; }
+.tk-heatmap-grid--orange .tk-calendar-level-1,
+.tk-heatmap--orange .tk-heatmap-level-1 { background: #5c3218; }
+.tk-heatmap-grid--orange .tk-calendar-level-2,
+.tk-heatmap--orange .tk-heatmap-level-2 { background: #94501d; }
+.tk-heatmap-grid--orange .tk-calendar-level-3,
+.tk-heatmap--orange .tk-heatmap-level-3 { background: #c86f21; }
+.tk-heatmap-grid--orange .tk-calendar-level-4,
+.tk-heatmap--orange .tk-heatmap-level-4 { background: #f59e0b; }
+.tk-heatmap-grid--blue .tk-calendar-level-1 { background: #18365b; }
+.tk-heatmap-grid--blue .tk-calendar-level-2 { background: #1c4f8a; }
+.tk-heatmap-grid--blue .tk-calendar-level-3 { background: #216bc0; }
+.tk-heatmap-grid--blue .tk-calendar-level-4 { background: #4b9bff; }
+.tk-heatmap-grid--blue .tk-calendar-level-0 { background: #151922; }
 .tk-token-mix-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
@@ -733,11 +949,12 @@ body {
     margin-top: 0.3rem;
     border-radius: 2px;
 }
-.tk-data-table .q-table__container, .tk-data-table .q-table {
-    background: transparent;
-}
-.tk-data-table .q-table th, .tk-data-table .q-table td {
-    border-color: var(--border) !important;
+@media (max-width: 640px) {
+    .tk-data-table .q-table th,
+    .tk-data-table .q-table td {
+        padding-right: 0.75rem;
+        padding-left: 0.75rem;
+    }
 }
 @media (max-width: 900px) {
     .tk-profile-grid {

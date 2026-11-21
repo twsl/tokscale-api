@@ -1,7 +1,7 @@
 from nicegui import ui
 
-from tokscale_api.ui.components import format_cost, format_tokens
 from tokscale_api.ui.data_validation import parse_contribution_data
+from tokscale_api.utils import echart_number_formatter, echart_tooltip_formatter, format_cost, format_tokens
 
 
 def create_local_page() -> None:
@@ -15,7 +15,7 @@ def create_local_page() -> None:
                 label="Token contribution JSON",
                 placeholder='Paste an export containing "meta", "summary", "years", and "contributions".',
             ).classes("w-full font-mono")
-            status = ui.label().classes("text-sm")
+            status = ui.label().classes("tk-status text-sm")
             output = ui.column().classes("w-full gap-4")
 
             def render() -> None:
@@ -23,12 +23,12 @@ def create_local_page() -> None:
                 output.clear()
                 if error:
                     status.text = error
-                    status.classes("text-red-500", remove="text-green-500")
+                    status.classes("tk-status--error", remove="tk-status--success")
                     return
                 if data is None:
                     return
                 status.text = "Valid contribution data"
-                status.classes("text-green-500", remove="text-red-500")
+                status.classes("tk-status--success", remove="tk-status--error")
                 with output:
                     with ui.element("div").classes("grid grid-cols-2 md:grid-cols-4 w-full gap-3"):
                         for label, value, icon in (
@@ -49,10 +49,19 @@ def create_local_page() -> None:
                     with ui.card().classes("w-full p-4"):
                         ui.echart(
                             {
-                                "tooltip": {"trigger": "axis"},
+                                "tooltip": {
+                                    "trigger": "axis",
+                                    ":formatter": echart_tooltip_formatter("tokens"),
+                                },
                                 "grid": {"left": 48, "right": 16, "top": 16, "bottom": 32},
                                 "xAxis": {"type": "category", "data": dates, "axisLabel": {"hideOverlap": True}},
-                                "yAxis": {"type": "value", "axisLabel": {"hideOverlap": True}},
+                                "yAxis": {
+                                    "type": "value",
+                                    "axisLabel": {
+                                        "hideOverlap": True,
+                                        ":formatter": echart_number_formatter("tokens"),
+                                    },
+                                },
                                 "series": [
                                     {
                                         "name": "Tokens",
@@ -62,6 +71,6 @@ def create_local_page() -> None:
                                     }
                                 ],
                             }
-                        ).style("height: 280px")
+                        ).classes("tk-chart--local")
 
-            ui.button("Render", icon="visibility", on_click=render).props("color=primary")
+            ui.button("Render", icon="visibility", on_click=render).classes("tk-button-primary")

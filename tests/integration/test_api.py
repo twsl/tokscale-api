@@ -32,6 +32,27 @@ def test_create_app_requires_oauth_by_default() -> None:
         create_app(settings=settings)
 
 
+def test_create_app_disables_configured_oauth(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("tokscale_api.app.setup_nicegui", lambda application: None)
+    settings = Settings(
+        verification_url="https://api.example/device",
+        database_url=f"sqlite:///{tmp_path / 'oauth-disabled.db'}",
+        require_oauth=False,
+        oauth_authorization_url="https://github.com/login/oauth/authorize",
+        oauth_callback_url="https://api.example/oauth/callback",
+        oauth_client_id="github-client-id",
+        oauth_client_secret="github-client-secret",
+        oauth_token_url="https://github.com/login/oauth/access_token",
+        oauth_userinfo_url="https://api.github.com/user",
+        oauth_provider_name="GitHub",
+        use_github_oauth=True,
+    )
+
+    app = create_app(settings=settings)
+
+    assert app.state.oauth_service is None
+
+
 def test_database_migrates_display_names_into_existing_tables(tmp_path: Path) -> None:
     engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
     legacy_metadata = MetaData()

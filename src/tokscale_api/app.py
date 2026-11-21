@@ -60,8 +60,10 @@ def create_app(
     application.state.database_session_factory = session_factory
     application.state.settings = application_settings
     application.state.auth_service = auth_service or _auth_service(application_settings, session_factory)
-    application.state.oauth_service = oauth_service or _oauth_service(
-        application_settings, application.state.auth_service, session_factory
+    application.state.oauth_service = (
+        oauth_service or _oauth_service(application_settings, application.state.auth_service, session_factory)
+        if application_settings.require_oauth
+        else None
     )
     if application_settings.require_oauth and application.state.oauth_service is None:
         raise RuntimeError(
@@ -118,6 +120,8 @@ def _auth_service(settings: Settings, session_factory: SessionFactory) -> AuthSe
 def _oauth_service(
     settings: Settings, auth_service: AuthService, session_factory: SessionFactory
 ) -> OAuthService | None:
+    if not settings.require_oauth:
+        return None
     if (
         settings.oauth_authorization_url is None
         or settings.oauth_callback_url is None

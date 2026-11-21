@@ -48,6 +48,34 @@ uv add tokscale-api
 
 ## How to use it
 
+By default, the `tokscale` CLI connects to `https://tokscale.ai`. Point it at a self-hosted server before logging in:
+
+```bash
+export TOKSCALE_API_URL="https://api.example.com"
+bunx tokscale@latest login
+bunx tokscale@latest submit
+```
+
+Set `TOKSCALE_API_URL` in the server's `.env` too, using the server's public HTTPS URL without a trailing slash:
+
+```dotenv
+TOKSCALE_API_URL=https://api.example.com
+```
+
+The URL must be accessible from both the server and CLI machines. For OAuth callbacks, register `https://api.example.com/oauth/callback` with the provider.
+
+## Database
+
+SQLite remains the default. Configure PostgreSQL with `TOKSCALE_DATABASE_URL`:
+
+```dotenv
+TOKSCALE_DATABASE_URL=postgresql://tokscale:password@localhost:5432/tokscale
+```
+
+Both `postgresql://` and legacy `postgres://` URLs are supported. PostgreSQL uses the bundled `psycopg` driver. Unsupported SQLAlchemy database providers fail fast during startup.
+
+## Hosting
+
 Copy `.env.example` to `.env` and configure your settings:
 
 ```bash

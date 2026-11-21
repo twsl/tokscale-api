@@ -258,36 +258,49 @@ class SubmissionStore:
     def get_user_aggregate(
         self, username: str, period_start: date | None = None, period_end: date | None = None
     ) -> UserAggregate | None:
+        matching_payloads: list[tuple[TokenContributionData, datetime]] = []
         if self._session_factory is not None:
             with self._session_factory() as session:
-                stmt = (
-                    select(
-                        SubmissionRow.username,
-                        func.sum(SubmissionRow.total_tokens).label("total_tokens"),
-                        func.sum(SubmissionRow.total_cost).label("total_cost"),
-                        func.count(SubmissionRow.submission_id).label("submission_count"),
-                        func.min(SubmissionRow.created_at).label("first_submission_at"),
-                        func.max(SubmissionRow.created_at).label("last_submission_at"),
-                    )
-                    .where(SubmissionRow.username == username)
-                    .group_by(SubmissionRow.username)
-                )
-                if period_start is not None:
-                    stmt = stmt.where(SubmissionRow.created_at >= datetime.combine(period_start, datetime.min.time()))
-                if period_end is not None:
-                    stmt = stmt.where(SubmissionRow.created_at <= datetime.combine(period_end, datetime.max.time()))
-                row = session.execute(stmt).fetchone()
-                if row is None:
-                    return None
-                return UserAggregate(
-                    username=row.username,
-                    total_tokens=row.total_tokens or 0,
-                    total_cost=row.total_cost or 0.0,
-                    submission_count=row.submission_count,
-                    first_submission_at=row.first_submission_at,
-                    last_submission_at=row.last_submission_at,
-                )
-        return None
+                rows = session.execute(select(SubmissionRow).where(SubmissionRow.username == username)).scalars().all()
+                for row in rows:
+                    payload = self._payload_adapter.validate_json(row.payload_json)
+                    matching_payloads.append((payload, row.created_at))
+        else:
+            for submission_id, payload in self._payloads.items():
+                response = self._submissions[submission_id]
+                if response.username == username:
+                    matching_payloads.append((payload, utc_now()))
+
+        total_tokens = 0
+        total_cost = 0.0
+        submission_count = 0
+        first_submission_at: datetime | None = None
+        last_submission_at: datetime | None = None
+        for payload, created_at in matching_payloads:
+            contributions = [
+                contribution
+                for contribution in payload.contributions
+                if (period_start is None or contribution.date >= period_start)
+                and (period_end is None or contribution.date <= period_end)
+            ]
+            if not contributions:
+                continue
+            submission_count += 1
+            total_tokens += sum(contribution.totals.tokens for contribution in contributions)
+            total_cost += sum(contribution.totals.cost for contribution in contributions)
+            first_submission_at = created_at if first_submission_at is None else min(first_submission_at, created_at)
+            last_submission_at = created_at if last_submission_at is None else max(last_submission_at, created_at)
+
+        if submission_count == 0:
+            return None
+        return UserAggregate(
+            username=username,
+            total_tokens=total_tokens,
+            total_cost=total_cost,
+            submission_count=submission_count,
+            first_submission_at=first_submission_at,
+            last_submission_at=last_submission_at,
+        )
 
 
 class SubmissionService:

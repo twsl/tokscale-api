@@ -172,4 +172,4 @@ cython_debug/
 _build/
 
 # db
-tokscale-api.db
+*.db

@@ -43,6 +43,7 @@ def test_format_tokens_uses_at_most_seven_significant_digits(tokens: int, expect
 def test_echart_formatters_use_supported_javascript(metric: str) -> None:
     assert "(value) =>" in echart_number_formatter(metric)
     assert "(params) =>" in echart_tooltip_formatter(metric)
+    assert "seriesIndex" in echart_tooltip_formatter(metric, preserve_series_order=True)
 
 
 def test_echart_formatters_reject_unknown_metric() -> None:

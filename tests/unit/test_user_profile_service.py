@@ -15,8 +15,9 @@ from tokscale_api.models.requests import (
     TokenBreakdown,
     TokenContributionData,
 )
-from tokscale_api.models.responses import SubmitResponse
+from tokscale_api.models.responses import SubmitResponse, UsageOverTime
 from tokscale_api.services.user_profile_service import UserProfileService
+from tokscale_api.ui.pages.user_profile_dashboard import _usage_chart_options
 
 
 def test_user_devices_filters_daily_totals_by_period(tmp_path: Path) -> None:
@@ -40,6 +41,127 @@ def test_user_devices_filters_daily_totals_by_period(tmp_path: Path) -> None:
     assert devices[0].total_cost == 0.25
     assert devices[0].submission_count == 1
     assert devices[0].active_days == 1
+
+
+def test_configured_user_has_empty_profile_without_submissions(tmp_path: Path) -> None:
+    session_factory = database_session_factory(f"sqlite:///{tmp_path / 'test.db'}")
+    init_database(session_factory)
+    submission_store = SubmissionStore(session_factory)
+    token_store = TokenStore(session_factory)
+    token_store.add("tt_alice", UserIdentity(username="alice", avatar_url="https://example.com/alice.png"))
+    service = UserProfileService(submission_store, token_store)
+
+    profile = service.get_user_profile("alice")
+
+    assert profile is not None
+    assert profile.username == "alice"
+    assert profile.avatar_url == "https://example.com/alice.png"
+    assert profile.total_tokens == 0
+    assert profile.submission_count == 0
+    assert service.get_user_profile("unknown") is None
+
+
+def test_profile_period_ranges() -> None:
+    today = date.today()
+
+    assert UserProfileService._parse_period("week") == (today - timedelta(days=6), today)
+    assert UserProfileService._parse_period("month") == (today - timedelta(days=29), today)
+    assert UserProfileService._parse_period("this_month") == (today.replace(day=1), today)
+    last_month_end = today.replace(day=1) - timedelta(days=1)
+    assert UserProfileService._parse_period("last-month") == (
+        last_month_end.replace(day=1),
+        last_month_end,
+    )
+    assert UserProfileService._parse_period("custom:2026-01-10:2026-02-20") == (
+        date(2026, 1, 10),
+        date(2026, 2, 20),
+    )
+
+
+def test_usage_chart_fills_selected_period_dates() -> None:
+    today = date.today()
+    usage_data = [
+        UsageOverTime(
+            date=today,
+            total_tokens=40,
+            total_cost=0.25,
+            by_model={"model-a": 40},
+            by_model_cost={"model-a": 0.25},
+        )
+    ]
+
+    week_options = _usage_chart_options(
+        usage_data,
+        "tokens",
+        7,
+        False,
+        "All",
+        today - timedelta(days=6),
+        today,
+    )
+    month_options = _usage_chart_options(
+        usage_data,
+        "tokens",
+        30,
+        False,
+        "All",
+        today - timedelta(days=29),
+        today,
+    )
+
+    assert len(week_options["series"][0]["data"]) == 7
+    assert len(month_options["series"][0]["data"]) == 30
+    assert week_options["series"][0]["data"][-1][1] == 5.714285714285714
+    assert month_options["series"][0]["data"][-1][1] == 1.3333333333333333
+
+
+def test_usage_chart_colors_match_provider_agent() -> None:
+    today = date.today()
+    usage_data = [
+        UsageOverTime(
+            date=today,
+            total_tokens=40,
+            total_cost=0.25,
+            by_model={"claude-sonnet": 40},
+            by_model_cost={"claude-sonnet": 0.25},
+            by_provider_model={"claude": {"claude-sonnet": 40}},
+            by_provider_model_cost={"claude": {"claude-sonnet": 0.25}},
+        )
+    ]
+
+    options = _usage_chart_options(usage_data, "tokens", 1, False, "All")
+
+    assert options["series"][0]["itemStyle"]["color"] == "#fb923c"
+
+
+def test_usage_chart_uses_only_actual_dates() -> None:
+    today = date.today()
+    usage_data = [
+        UsageOverTime(
+            date=today - timedelta(days=29),
+            total_tokens=100,
+            total_cost=1.0,
+            by_model={"model-a": 100},
+            by_model_cost={"model-a": 1.0},
+        ),
+        UsageOverTime(
+            date=today,
+            total_tokens=40,
+            total_cost=0.25,
+            by_model={"model-a": 40},
+            by_model_cost={"model-a": 0.25},
+        ),
+    ]
+
+    options = _usage_chart_options(usage_data, "tokens", 1, False, "All")
+
+    assert options["xAxis"]["type"] == "time"
+    series_data = options["series"][0]["data"]
+    assert len(series_data) == 30
+    assert series_data[0] == [(today - timedelta(days=29)).isoformat(), 100.0]
+    assert all(value[1] == 0.0 for value in series_data[1:-1])
+    assert series_data[-1] == [today.isoformat(), 40.0]
+    assert options["series"][0]["smooth"] == 0.35
 
 
 def test_usage_over_time_includes_cost_provider_and_day_details(tmp_path: Path) -> None:

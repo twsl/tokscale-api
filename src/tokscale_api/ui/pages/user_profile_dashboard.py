@@ -15,7 +15,7 @@ from tokscale_api.ui.theme import (
     CHART_DARK_SPLIT_LINE,
     CHART_DARK_TEXT_MUTED,
     HEATMAP_COLORS,
-    chart_color,
+    agent_color,
 )
 from tokscale_api.utils import (
     echart_number_formatter,
@@ -30,6 +30,7 @@ PERIOD_OPTIONS = {
     "week": "7d",
     "this_month": "This month",
     "last-month": "Last month",
+    "custom": "Custom",
 }
 HEATMAP_RANGES = {"3m": "Recent 3 months", "6m": "Recent 6 months", "year": "Recent year", "all": "All time"}
 HEATMAP_COLOR_OPTIONS = {"Blue": "Blue", "Green": "Green", "Orange": "Orange"}
@@ -78,38 +79,65 @@ def _render_token_mix(token_mix: TokenMix) -> None:
                         .classes(f"tk-token-mix-segment tk-mix-{index}")
                         .style(f"width:{percentage:.4f}%")
                     )
-                    segment.props(f'title="{name}: {format_tokens(amount)} ({percentage:.1f}%)"')
+                    segment.props(
+                        f'title="{name}: {format_tokens(amount)} ({percentage:.1f}%)" '
+                        f'data-tooltip="{name}: {format_tokens(amount)} ({percentage:.1f}%)"'
+                    )
         with ui.element("div").classes("tk-token-mix-grid mt-4"):
             for index, (name, amount) in enumerate(categories):
                 percentage = amount / total_mix * 100
                 with ui.element("div").classes("tk-token-mix-item"):
-                    ui.element("span").classes(f"tk-token-mix-swatch tk-mix-{index}")
-                    with ui.column().classes("gap-0"):
-                        ui.label(name).classes("tk-muted text-sm")
-                        ui.label(f"{format_tokens(amount)}  {percentage:.1f}%").classes("text-sm font-semibold")
+                    ui.element("span").classes(f"tk-token-mix-swatch tk-mix-{index}").props(
+                        f'title="{name}: {percentage:.1f}%"'
+                    )
+                    with ui.column().classes("gap-0 tk-token-mix-copy"):
+                        ui.label(name).classes("tk-token-mix-label")
+                        with ui.row().classes("items-center gap-2 tk-token-mix-values"):
+                            ui.label(format_tokens(amount)).classes("tk-token-mix-amount")
+                            ui.label(f"{percentage:.1f}%").classes("tk-token-mix-percentage")
 
 
-def _rolling_average(values: list[float], window: int) -> list[float]:
+def _rolling_average(values: list[float | None], window: int) -> list[float | None]:
     if window <= 1:
         return values
-    averaged = []
-    for index in range(len(values)):
+    averaged: list[float | None] = []
+    for index, value in enumerate(values):
+        if value is None:
+            averaged.append(None)
+            continue
         start = max(0, index - window + 1)
-        segment = values[start : index + 1]
+        segment = [item for item in values[start : index + 1] if item is not None]
         averaged.append(sum(segment) / len(segment))
     return averaged
 
 
 def _usage_chart_options(
-    usage_data: list[UsageOverTime], metric: str, smoothing: int, newest_first: bool, provider: str
+    usage_data: list[UsageOverTime],
+    metric: str,
+    smoothing: int,
+    newest_first: bool,
+    provider: str,
+    period_start: date | None = None,
+    period_end: date | None = None,
 ) -> dict[str, Any]:
     usage_by_date = {usage.date: usage for usage in usage_data}
-    first_date = min(usage_by_date)
-    last_date = max(usage_by_date)
+    if period_start is not None:
+        first_date = period_start
+    elif usage_by_date:
+        first_date = min(usage_by_date)
+    else:
+        return {}
+    if period_end is not None:
+        last_date = period_end
+    elif usage_by_date:
+        last_date = max(usage_by_date)
+    else:
+        return {}
     dates = [first_date + timedelta(days=index) for index in range((last_date - first_date).days + 1)]
     if newest_first:
         dates.reverse()
     model_totals: dict[str, float] = defaultdict(float)
+    model_provider_totals: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for usage in usage_data:
         if metric == "cost":
             values = usage.by_model_cost if provider == "All" else usage.by_provider_model_cost.get(provider, {})
@@ -117,31 +145,58 @@ def _usage_chart_options(
             values = usage.by_model if provider == "All" else usage.by_provider_model.get(provider, {})
         for model, value in values.items():
             model_totals[model] += value
+        if provider == "All":
+            provider_values = usage.by_provider_model_cost if metric == "cost" else usage.by_provider_model
+            for provider_name, provider_models in provider_values.items():
+                for model, value in provider_models.items():
+                    model_provider_totals[model][provider_name] += float(value)
 
     models = [model for model, _ in sorted(model_totals.items(), key=lambda item: item[1], reverse=True)[:8]]
     series = []
-    for index, model in enumerate(models):
-        values = []
+    for model in models:
+        points: list[list[object]] = []
         for day in dates:
             usage = usage_by_date.get(day)
             if usage is None:
-                values.append(0.0)
+                points.append([day.isoformat(), 0.0])
                 continue
             if metric == "cost":
                 by_model = usage.by_model_cost if provider == "All" else usage.by_provider_model_cost.get(provider, {})
             else:
                 by_model = usage.by_model if provider == "All" else usage.by_provider_model.get(provider, {})
-            values.append(float(by_model.get(model, 0)))
+            value = float(by_model.get(model, 0))
+            points.append([day.isoformat(), value])
+        raw_values = [float(point[1]) for point in points]
+        if smoothing > 1:
+            averaged = _rolling_average(
+                list(reversed(raw_values)) if newest_first else raw_values,
+                smoothing,
+            )
+            if newest_first:
+                averaged = list(reversed(averaged))
+            points = [[point[0], value] for point, value in zip(points, averaged, strict=True)]
         series.append(
             {
                 "name": model,
                 "type": "line",
                 "stack": "usage",
+                "stackStrategy": "positive",
+                "smooth": 0.35,
                 "showSymbol": False,
                 "lineStyle": {"width": 1.5},
-                "areaStyle": {"opacity": 0.2},
-                "data": _rolling_average(values, smoothing),
-                "itemStyle": {"color": chart_color(index)},
+                "areaStyle": {"opacity": 0.35, "origin": "start"},
+                "data": points,
+                "itemStyle": {
+                    "color": (
+                        agent_color(provider)
+                        if provider != "All"
+                        else agent_color(
+                            max(model_provider_totals[model].items(), key=lambda item: item[1])[0]
+                            if model_provider_totals[model]
+                            else "Other"
+                        )
+                    )
+                },
             }
         )
 
@@ -152,16 +207,20 @@ def _usage_chart_options(
         "animationDuration": 250,
         "tooltip": {
             "trigger": "axis",
-            ":formatter": echart_tooltip_formatter(metric),
+            ":formatter": echart_tooltip_formatter(metric, preserve_series_order=True),
         },
-        "legend": {"type": "scroll", "bottom": 0, "textStyle": {"color": CHART_DARK_TEXT_MUTED, "fontSize": 10}},
+        "legend": {
+            "type": "scroll",
+            "data": models,
+            "bottom": 0,
+            "textStyle": {"color": CHART_DARK_TEXT_MUTED, "fontSize": 10},
+        },
         "grid": {"left": 52, "right": 16, "top": 20, "bottom": 46},
         "xAxis": {
-            "type": "category",
-            "data": [day.isoformat() for day in dates],
+            "type": "time",
             "boundaryGap": False,
             "axisLabel": {"hideOverlap": True, "color": CHART_DARK_TEXT_MUTED, "fontSize": 10},
-            "axisLine": {"lineStyle": {"color": CHART_DARK_AXIS_LINE}},
+            "axisLine": {"lineStyle": {"color": CHART_DARK_AXIS_LINE, "opacity": 0.25}},
         },
         "yAxis": {
             "type": "value",
@@ -170,7 +229,7 @@ def _usage_chart_options(
                 "fontSize": 10,
                 ":formatter": echart_number_formatter(metric),
             },
-            "splitLine": {"lineStyle": {"color": CHART_DARK_SPLIT_LINE}},
+            "splitLine": {"lineStyle": {"color": CHART_DARK_SPLIT_LINE, "width": 1, "opacity": 0.28}},
         },
         "series": series,
     }
@@ -184,8 +243,11 @@ def render_user_profile(
     username: str,
     current_user: object,
     period: str,
+    metric: str,
     profile_service: UserProfileService,
     leaderboard_service: LeaderboardService,
+    period_start: date | None = None,
+    period_end: date | None = None,
 ) -> None:
     profile = profile_service.get_user_profile(username, period=period)
     if profile is None:
@@ -196,11 +258,17 @@ def render_user_profile(
         profile if period == "all" else profile_service.get_user_profile(username, period="all") or profile
     )
     all_contributions = profile_service.get_user_contributions(username, period="all")
-    contributions = all_contributions
+    contributions = (
+        profile_service.get_user_contributions(username, period=period)
+        if period.startswith("custom:")
+        else all_contributions
+    )
     usage_data = profile_service.get_user_usage_over_time(username, period=period)
     token_mix = profile_service.get_user_token_mix(username, period=period)
     rank = leaderboard_service.get_user_rank(username, period="all")
-    selected_period_label = PERIOD_OPTIONS.get(period, PERIOD_OPTIONS["all"])
+    selected_period_label = (
+        PERIOD_OPTIONS["custom"] if period.startswith("custom:") else PERIOD_OPTIONS.get(period, PERIOD_OPTIONS["all"])
+    )
     today = date.today()
     year_start = today - timedelta(days=364)
     active_days_1y = len(
@@ -262,27 +330,48 @@ def render_user_profile(
                 ui.tab("Models")
             with ui.row().classes("tk-period-tabs"):
                 for option, label in PERIOD_OPTIONS.items():
-                    target = f"/u/{username}" if option == "all" else f"/u/{username}?period={option}"
+                    if option == "all":
+                        target = f"/u/{username}?metric=tokens"
+                    elif option == "custom":
+                        custom_start = (
+                            period_start.isoformat() if period_start else (today - timedelta(days=29)).isoformat()
+                        )
+                        custom_end = period_end.isoformat() if period_end else today.isoformat()
+                        target = f"/u/{username}?period=custom&from={custom_start}&to={custom_end}&metric=tokens"
+                    else:
+                        target = f"/u/{username}?period={option}&metric=tokens"
                     button_classes = "tk-period-button"
-                    if option == period:
+                    if option == period or (option == "custom" and period.startswith("custom:")):
                         button_classes += " tk-period-button--active"
                     ui.button(label, on_click=lambda url=target: ui.navigate.to(url)).classes(button_classes).props(
                         "flat dense no-caps"
                     )
 
+        if period.startswith("custom:"):
+            custom_start = period_start.isoformat() if period_start else today.isoformat()
+            custom_end = period_end.isoformat() if period_end else today.isoformat()
+            with ui.row().classes("w-full items-end justify-end gap-2 mb-4 flex-wrap"):
+                ui.input("Start date", value=custom_start).props("type=date dense outlined").classes(
+                    "w-40 tk-control"
+                ).on(
+                    "change",
+                    lambda e: ui.navigate.to(
+                        f"/u/{username}?period=custom&from={e.value}&to={custom_end}&metric={metric}"
+                    ),
+                )
+                ui.input("End date", value=custom_end).props("type=date dense outlined").classes("w-40 tk-control").on(
+                    "change",
+                    lambda e: ui.navigate.to(
+                        f"/u/{username}?period=custom&from={custom_start}&to={e.value}&metric={metric}"
+                    ),
+                )
+
         with ui.tab_panels(profile_tabs, value="Usage").classes("w-full"):
             with ui.tab_panel("Usage").classes("p-0"), ui.element("div").classes("tk-profile-grid"):
                 with ui.element("section").classes("tk-profile-panel tk-contribution-panel"):
                     with ui.row().classes("w-full items-center justify-between gap-3 flex-wrap"):
-                        with ui.row().classes("items-center gap-3 flex-wrap"):
-                            ui.label("Contributions").classes("tk-panel-title")
-                            date_range = ui.select(HEATMAP_RANGES, value="year", label="Range").props("dense outlined")
-                        with ui.row().classes("items-center gap-3"):
-                            mode_toggle = (
-                                ui.toggle({"2d": "2D", "3d": "3D"}, value="2d")
-                                .props("dense unelevated")
-                                .classes("tk-heatmap-mode")
-                            )
+                        ui.label("Contributions").classes("tk-panel-title")
+                        date_range = ui.select(HEATMAP_RANGES, value="year", label="Range").props("dense outlined")
                     ui.label("Daily contribution density across the selected range.").classes(
                         "tk-panel-description mt-1"
                     )
@@ -326,23 +415,31 @@ def render_user_profile(
                                 )
                         with ui.row().classes("tk-chart-controls w-full"):
                             metric_toggle = (
-                                ui.toggle({"tokens": "Tokens", "cost": "Cost"}, value="tokens")
+                                ui.toggle({"tokens": "Tokens", "cost": "Cost"}, value=metric)
                                 .props("dense unelevated")
                                 .classes("tk-chart-mode")
                             )
-                            smoothing_select = ui.select(
-                                {"1": "Daily", "7": "7d average", "30": "30d average"},
-                                value="30",
-                                label="Display",
-                            ).props("dense outlined")
+                            smoothing_select = (
+                                ui.select(
+                                    {"1": "Daily", "7": "7d average", "30": "30d average"},
+                                    value="1",
+                                    label="Display",
+                                )
+                                .props("dense outlined")
+                                .classes("tk-chart-control tk-chart-control--display")
+                            )
                             provider_options = {"All": "All"}
                             providers = {provider for usage in usage_data for provider in usage.by_provider_model}
                             for provider in sorted(providers):
                                 provider_options[provider] = provider
-                            provider_select = ui.select(provider_options, value="All", label="Provider").props(
-                                "dense outlined"
+                            provider_select = (
+                                ui.select(provider_options, value="All", label="Provider")
+                                .props("dense outlined")
+                                .classes("tk-chart-control tk-chart-control--provider")
                             )
-                            newest_checkbox = ui.checkbox("Newest first", value=False)
+                            newest_checkbox = ui.checkbox("Newest first", value=False).classes(
+                                "tk-chart-control--newest"
+                            )
                         with ui.element("div").classes("w-full") as chart_host:
                             pass
                         with (
@@ -377,7 +474,6 @@ def render_user_profile(
             pass
 
     selected_day = {"value": today}
-    calendar_mode = {"value": "2d"}
     calendar_grid_ref: dict[str, Any] = {}
 
     def render_day_breakdown(day: date) -> None:
@@ -445,20 +541,26 @@ def render_user_profile(
         palette_name = color_select.value if color_select is not None else "Blue"
         palette_name = palette_name if palette_name in HEATMAP_COLORS else "Blue"
         with calendar_host:
-            with ui.element("div").classes("tk-calendar-month-row"):
+            month_row = ui.element("div").classes("tk-calendar-month-row")
+            month_row.style(f"--calendar-weeks:{week_count}")
+            with month_row:
+                month_marks: dict[int, str] = {}
                 for week_index in range(week_count):
                     week_days = calendar_days[week_index * 7 : week_index * 7 + 7]
                     month_start = next((day for day in week_days if day.day == 1 and day >= range_start), None)
-                    month_label = month_start.strftime("%b") if month_start else ""
-                    ui.label(month_label).classes("tk-calendar-month")
+                    if month_start:
+                        month_marks[week_index] = month_start.strftime("%b")
+                for week_index in range(week_count):
+                    month_label = month_marks.get(week_index, "")
+                    month = ui.label(month_label).classes("tk-calendar-month")
+                    month.props(f'style="grid-column:{week_index + 1}"')
             with ui.element("div").classes("tk-calendar-body"):
                 with ui.element("div").classes("tk-calendar-weekdays"):
                     for label in ("Mon", "", "Wed", "", "Fri", "", ""):
                         ui.label(label)
                 grid_classes = f"tk-heatmap-grid tk-heatmap--{palette_name.lower()}"
-                if calendar_mode["value"] == "3d":
-                    grid_classes += " tk-heatmap-grid--3d"
                 with ui.element("div").classes(grid_classes) as calendar_grid:
+                    calendar_grid.style(f"--calendar-weeks:{week_count}")
                     calendar_grid_ref["element"] = calendar_grid
                     for day in calendar_days:
                         if day < range_start or day > today:
@@ -477,19 +579,22 @@ def render_user_profile(
                         cell.classes("tk-calendar-cell")
                         if day == selected_day["value"]:
                             cell.classes(add="tk-calendar-cell--selected")
-                        cell.props(f'data-level="{level}" aria-label="{label}" title="{label}"')
+                        cell.props(f'data-level="{level}" aria-label="{label}" title="{label}" data-tooltip="{label}"')
                         cell.classes(f"tk-calendar-cell tk-calendar-level-{level}")
 
     def update_chart(_: Any = None) -> None:
         chart_host.clear()
         metric = metric_toggle.value
         smoothing = int(smoothing_select.value)
+        period_start, period_end = profile_service._parse_period(period)
         options = _usage_chart_options(
             usage_data,
             metric,
             smoothing,
             newest_checkbox.value,
             provider_select.value,
+            period_start,
+            period_end,
         )
         range_total = (
             sum(usage.total_cost for usage in usage_data)
@@ -504,14 +609,6 @@ def render_user_profile(
             return
         with chart_host:
             ui.echart(options).classes("tk-chart")
-
-    def update_calendar_mode(event: Any) -> None:
-        calendar_mode["value"] = event.value
-        grid = calendar_grid_ref.get("element")
-        if grid is not None:
-            grid.classes(remove="tk-heatmap-grid--3d")
-            if event.value == "3d":
-                grid.classes(add="tk-heatmap-grid--3d")
 
     below_fold_loaded = False
 
@@ -540,7 +637,9 @@ def render_user_profile(
                 with ui.row().classes("items-center gap-2 mt-3 flex-wrap"):
                     ui.label("Providers (latest)").classes("tk-muted text-sm")
                     for provider in usage_details.providers:
-                        ui.label(provider).classes("tk-surface rounded px-2 py-1 text-sm")
+                        ui.label(provider).classes("tk-surface rounded px-2 py-1 text-sm").style(
+                            f"border-left:3px solid {agent_color(provider)}"
+                        )
             if usage_details.mcp_servers:
                 with ui.row().classes("items-center gap-2 mt-3 flex-wrap"):
                     ui.label("MCP servers (latest)").classes("tk-muted text-sm")
@@ -577,7 +676,6 @@ def render_user_profile(
 
     date_range.on_value_change(lambda _: render_calendar())
     color_select.on_value_change(lambda _: render_calendar())
-    mode_toggle.on_value_change(update_calendar_mode)
     metric_toggle.on_value_change(update_chart)
     smoothing_select.on_value_change(update_chart)
     provider_select.on_value_change(update_chart)

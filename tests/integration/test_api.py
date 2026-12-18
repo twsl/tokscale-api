@@ -12,7 +12,7 @@ from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, creat
 from sqlalchemy.orm import sessionmaker
 
 from tokscale_api.app import create_app
-from tokscale_api.core import Settings, UserIdentity
+from tokscale_api.core import OAuthError, Settings, UserIdentity
 from tokscale_api.core.database import init_database
 
 
@@ -325,6 +325,42 @@ def test_oauth_direct_login(mocker, settings: Settings) -> None:
         user_from_code.assert_awaited_once()
 
 
+def test_oauth_direct_login_denies_user_without_allowed_group(mocker, settings: Settings) -> None:
+    oauth_settings = replace(
+        settings,
+        verification_url="https://tokscale.ai/oauth/authorize?user_code={user_code}",
+        oauth_authorization_url="https://issuer.example/authorize",
+        oauth_avatar_url_field="picture",
+        oauth_callback_url="https://tokscale.ai/oauth/callback",
+        oauth_client_id="client-id",
+        oauth_client_secret="client-secret",  # nosec B106
+        oauth_scopes="openid profile groups",
+        oauth_token_url="https://issuer.example/token",
+        oauth_username_field="preferred_username",
+        oauth_userinfo_url="https://issuer.example/userinfo",
+        oauth_groups_allowed=("engineering",),
+        oauth_groups_field="groups",
+        require_oauth=True,
+    )
+    with TestClient(create_app(settings=oauth_settings)) as client:
+        start_response = client.get("/oauth/login", follow_redirects=False)
+        query = parse_qs(urlparse(start_response.headers["location"]).query)
+
+        mocker.patch.object(
+            _fastapi_app(client).state.oauth_service._oauth_client,
+            "user_from_code",
+            new=AsyncMock(side_effect=OAuthError("OAuth user is not a member of an allowed group")),
+        )
+
+        callback_response = client.get(
+            f"/oauth/callback?code=provider-code&state={query['state'][0]}", follow_redirects=False
+        )
+
+    assert callback_response.status_code == 400
+    assert "allowed group" in callback_response.json()["error"]
+    assert "auth_token" not in callback_response.cookies
+
+
 def test_oauth_authorization_persists_between_apps(mocker, settings: Settings) -> None:
     oauth_settings = Settings(
         verification_url="https://tokscale.ai/oauth/authorize?user_code={user_code}",
@@ -531,10 +567,16 @@ def test_settings_token_lifecycle(client: TestClient) -> None:
     assert client.get("/api/auth/token", headers={"Authorization": f"Bearer {token['token']}"}).status_code == 401
 
 
-def test_settings_device_can_be_renamed(client: TestClient, authorization_header: dict[str, str]) -> None:
-    device_id = "123e4567-e89b-12d3-a456-426614174000"
+@pytest.mark.parametrize(
+    "device_id",
+    ["123e4567-e89b-12d3-a456-426614174000", "dev_d1a207ac4943470eae70d99e3bf62bdf"],
+)
+def test_settings_device_can_be_renamed(
+    client: TestClient, authorization_header: dict[str, str], device_id: str
+) -> None:
     payload = {**submission_payload(), "device": {"id": device_id, "name": "Old name"}}
-    client.post("/api/submit", json=payload, headers=authorization_header)
+    submitted = client.post("/api/submit", json=payload, headers=authorization_header)
+    assert submitted.status_code == 200
     client.cookies.set("auth_token", "tt_test_token")
 
     response = client.patch(f"/api/settings/devices/{device_id}", json={"name": "Workstation"})
@@ -546,6 +588,14 @@ def test_settings_device_can_be_renamed(client: TestClient, authorization_header
     }
     devices = client.get("/api/users/alice/devices").json()["devices"]
     assert devices[0]["deviceName"] == "Workstation"
+
+    detail = client.get(f"/api/users/alice/devices/{device_id}")
+    assert detail.status_code == 200
+    assert detail.json()["device"] == {
+        "id": device_id,
+        "deviceKey": device_id,
+        "displayName": "Workstation",
+    }
 
 
 def test_group_list_detail_update_and_delete_match_frontend_contract(client: TestClient) -> None:
@@ -636,9 +686,14 @@ def test_openapi_exposes_the_specified_contract(client: TestClient) -> None:
         parameter["name"]: parameter["schema"]
         for parameter in schema["paths"]["/api/settings/devices/{device_id}"]["patch"]["parameters"]
     }
-    assert (
-        device_parameters["device_id"]["pattern"] == r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-    )
+    assert device_parameters["device_id"]["pattern"] == r"^[A-Za-z0-9._:-]{1,96}$"
+
+    detail_parameters = {
+        parameter["name"]: parameter["schema"]
+        for parameter in schema["paths"]["/api/users/{username}/devices/{device_id}"]["get"]["parameters"]
+        if parameter["name"] == "device_id"
+    }
+    assert detail_parameters["device_id"]["pattern"] == r"^[A-Za-z0-9._:-]{1,96}$"
     badge_parameters = {
         parameter["name"]: parameter["schema"]
         for parameter in schema["paths"]["/api/badge/{username}/svg"]["get"]["parameters"]
@@ -888,6 +943,26 @@ def test_groups_persist_across_app_instances(settings: Settings) -> None:
     assert fetched.json()["members"][0]["username"] == "alice"
 
 
+def test_public_profile_for_configured_user_without_submissions(client: TestClient) -> None:
+    response = client.get("/api/users/alice")
+
+    assert response.status_code == 200
+    assert response.json()["profile"]["username"] == "alice"
+    assert response.json()["profile"]["totalTokens"] == 0
+    assert response.json()["profile"]["submissionCount"] == 0
+
+
+def test_user_groups_include_resolved_organizations_and_teams(client: TestClient) -> None:
+    token = client.app.state.auth_service.create_token_for_user(
+        UserIdentity(username="bob", groups=("acme", "acme/platform"))
+    )
+
+    response = client.get("/api/users/bob/groups", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 200
+    assert {group["name"] for group in response.json()["groups"]} == {"acme", "acme/platform"}
+
+
 def test_public_profile_returns_not_found_for_unknown_user(client: TestClient) -> None:
     response = client.get("/api/users/nobody")
 
@@ -904,6 +979,69 @@ def test_submission_with_device_info(client: TestClient, authorization_header: d
     response = client.post("/api/submit", json=payload, headers=authorization_header)
     assert response.status_code == 200
     assert response.json()["metrics"]["sources"] == ["claude"]
+
+
+def test_submission_preserves_raw_payload(client: TestClient, authorization_header: dict[str, str]) -> None:
+    payload = {
+        **submission_payload(),
+        "device": {"id": "device-raw", "name": "Raw Device"},
+        "futureField": {"nested": [1, 2, 3]},
+    }
+
+    response = client.post("/api/submit", json=payload, headers=authorization_header)
+
+    assert response.status_code == 200
+    receipts = _fastapi_app(client).state.submission_service._store.get_receipts("alice")
+    assert len(receipts) == 1
+    assert receipts[0].device_id == "device-raw"
+    assert receipts[0].device_name == "Raw Device"
+    assert receipts[0].schema_version == 2
+    assert '"futureField"' in receipts[0].raw_payload_json
+
+
+def test_submission_merges_provider_ids_for_same_model(
+    client: TestClient, authorization_header: dict[str, str]
+) -> None:
+    first_payload = submission_payload()
+    first_payload["contributions"] = [
+        {
+            **cast(list[dict[str, object]], first_payload["contributions"])[0],
+            "clients": [
+                {
+                    "client": "codex",
+                    "modelId": "gpt-5",
+                    "providerId": "openai",
+                    "tokens": {"input": 10, "output": 5, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0},
+                    "cost": 0.1,
+                    "messages": 2,
+                }
+            ],
+        }
+    ]
+    second_payload = submission_payload()
+    second_payload["contributions"] = [
+        {
+            **cast(list[dict[str, object]], first_payload["contributions"])[0],
+            "clients": [
+                {
+                    "client": "codex",
+                    "modelId": "gpt-5",
+                    "providerId": "anthropic",
+                    "tokens": {"input": 10, "output": 5, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0},
+                    "cost": 0.1,
+                    "messages": 2,
+                }
+            ],
+        }
+    ]
+
+    first = client.post("/api/submit", json=first_payload, headers=authorization_header)
+    second = client.post("/api/submit", json=second_payload, headers=authorization_header)
+
+    assert first.status_code == second.status_code == 200
+    payload = _fastapi_app(client).state.submission_store.get_payload(second.json()["submissionId"])
+    assert payload is not None
+    assert payload.contributions[0].clients[0].provider_id == "anthropic, openai"
 
 
 def test_submission_with_multiple_contributions(client: TestClient, authorization_header: dict[str, str]) -> None:

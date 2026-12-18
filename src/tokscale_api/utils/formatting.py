@@ -48,13 +48,15 @@ def echart_number_formatter(metric: str) -> str:
     )
 
 
-def echart_tooltip_formatter(metric: str) -> str:
+def echart_tooltip_formatter(metric: str, preserve_series_order: bool = False) -> str:
     if metric not in {"cost", "tokens"}:
         raise ValueError("metric must be 'cost' or 'tokens'")
     prefix = "'$' + " if metric == "cost" else ""
     return (
         "(params) => {"
         " const formatValue = (value) => {"
+        " if (value && typeof value === 'object' && 'rawValue' in value) value = value.rawValue;"
+        " else if (Array.isArray(value)) value = value[value.length - 1];"
         " const absolute = Math.abs(Number(value));"
         " let scaled = Number(value);"
         " let suffix = '';"
@@ -65,7 +67,12 @@ def echart_tooltip_formatter(metric: str) -> str:
         f" return {prefix}(Number(scaled.toPrecision(7)).toString()) + suffix;"
         " };"
         " const rows = Array.isArray(params) ? params : [params];"
-        " const title = rows[0]?.axisValueLabel || rows[0]?.name || '';"
+        + (
+            " rows.sort((left, right) => (left.seriesIndex ?? 0) - (right.seriesIndex ?? 0));"
+            if preserve_series_order
+            else ""
+        )
+        + " const title = rows[0]?.axisValueLabel || rows[0]?.name || '';"
         " return title + '<br/>' + rows.map((row) => row.marker + row.seriesName + ': ' + formatValue(row.value)).join('<br/>');"
         " }"
     )

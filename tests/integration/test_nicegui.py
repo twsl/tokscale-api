@@ -76,6 +76,19 @@ def test_leaderboard_accessible_when_authenticated(client: TestClient) -> None:
     assert "Leaderboard" in response.text
 
 
+@pytest.mark.parametrize("dimension", ["models", "agents", "groups"])
+@pytest.mark.parametrize("scope", ["all", "mine"])
+def test_leaderboard_dimension_scope_is_accessible(client: TestClient, dimension: str, scope: str) -> None:
+    response = client.get(
+        f"/leaderboard?dimension={dimension}&scope={scope}",
+        headers={"Authorization": "Bearer tt_test_token"},
+    )
+
+    assert response.status_code == 200
+    assert "All" in response.text
+    assert "Mine" in response.text
+
+
 def test_admin_only_leaderboard_redirects_non_admin_and_hides_navigation(client: TestClient) -> None:
     app = cast(FastAPI, client.app)
     original_settings = app.state.settings
@@ -114,11 +127,11 @@ def test_user_profile_requires_authentication(client: TestClient) -> None:
 
 
 def test_user_profile_accessible_when_authenticated(client: TestClient) -> None:
-    """Test that user profile page is accessible when authenticated."""
+    """Test that configured users get a profile even before their first submission."""
     response = client.get("/u/alice", headers={"Authorization": "Bearer tt_test_token"})
     assert response.status_code == 200
-    # Note: NiceGUI pages are rendered client-side, so we can't check for specific content
-    # Just verify the page loads successfully
+    assert "not found" not in response.text.lower()
+    assert "@alice" in response.text
 
 
 @pytest.mark.parametrize("path", ["/u/alice", "/u/alice?period=month", "/u/alice?period=week"])

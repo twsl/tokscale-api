@@ -52,6 +52,7 @@ jobs:
       - name: Build MkDocs docs
         env:
           JUPYTER_PLATFORM_DIRS: 1
+          NO_MKDOCS_2_WARNING: 1
         run: uv run mkdocs build -f ./mkdocs.yml -d ./_build/ --strict
 
       - name: Upload build artifacts

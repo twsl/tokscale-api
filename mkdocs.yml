@@ -10,7 +10,9 @@ nav:
       - Social: SOCIAL_FEATURE.md
       - Container Setup: CONTAINER_SETUP.md
   - API: $api/tokscale_api.***
-  - Examples: notebooks/index.md
+  - Examples:
+      - Overview: notebooks/index.md
+      - Intro Notebook: notebooks/intro_notebook.ipynb
 
 theme:
   name: material
@@ -76,7 +78,9 @@ plugins:
   - search
   - mkdocs-jupyter
   - mkapi
-  - awesome-nav
+  - awesome-nav:
+      logs:
+        nav_override: info
   - tags
   - git-authors
   - git-revision-date-localized:

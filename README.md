@@ -94,6 +94,38 @@ OAUTH_CLIENT_SECRET=your_github_client_secret
 
 GitHub's OAuth endpoints and scopes are configured automatically.
 
+### OAuth/OIDC groups and login restrictions
+
+Aggregate provider claims into leaderboard Groups:
+
+```dotenv
+OAUTH_GROUPS_FIELD=groups
+```
+
+This claim may contain a string or string array. Dot paths such as `realm_access.roles` are supported. It does not restrict login.
+
+Restrict login separately with a comma-separated allowlist:
+
+```dotenv
+OAUTH_GROUPS_ALLOWED=engineering,platform
+```
+
+`OAUTH_GROUPS_FIELD` identifies the claim used for both aggregation and restriction. Missing or unmatched claims deny login. Leave
+`OAUTH_GROUPS_ALLOWED` unset to allow all authenticated users.
+
+GitHub can derive both automatically:
+
+```dotenv
+USE_GITHUB_OAUTH=true
+OAUTH_CLIENT_ID=your_github_client_id
+OAUTH_CLIENT_SECRET=your_github_client_secret
+OAUTH_GROUPS_FIELD=groups
+OAUTH_GROUPS_ALLOWED=acme,acme/platform
+```
+
+GitHub requests `read:org` when group configuration is present. Active memberships become `acme` organization Groups and
+`acme/platform` team Groups for leaderboard aggregation.
+
 ### Restrict the global leaderboard
 
 Set `TOKSCALE_LEADERBOARD_ADMIN_ONLY=true` to hide the global leaderboard from non-admins. Configure administrator usernames as a comma-separated `TOKSCALE_ADMIN_USERNAMES` list. The restriction defaults to disabled and also protects the global leaderboard API endpoints.

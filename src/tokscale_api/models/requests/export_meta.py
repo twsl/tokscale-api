@@ -10,6 +10,6 @@ from tokscale_api.models.requests.date_range import DateRange
 
 @dataclass(config=MODEL_CONFIG)
 class ExportMeta:
-    generated_at: Annotated[datetime, Field(alias="generatedAt")]
+    generated_at: Annotated[datetime, Field()]
     version: str
-    date_range: Annotated[DateRange, Field(alias="dateRange")]
+    date_range: Annotated[DateRange, Field()]

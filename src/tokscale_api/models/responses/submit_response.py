@@ -10,7 +10,7 @@ from tokscale_api.models.responses.submit_metrics import SubmitMetrics
 @dataclass(config=MODEL_CONFIG)
 class SubmitResponse:
     success: bool = True
-    submission_id: Annotated[str | None, Field(alias="submissionId")] = None
+    submission_id: Annotated[str | None, Field()] = None
     username: str | None = None
     metrics: SubmitMetrics | None = None
     mode: str | None = None

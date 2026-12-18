@@ -10,10 +10,10 @@ from tokscale_api.models.requests.token_breakdown import TokenBreakdown
 @dataclass(config=MODEL_CONFIG)
 class SourceContribution:
     client: str
-    model_id: Annotated[str, Field(alias="modelId")]
+    model_id: Annotated[str, Field()]
     tokens: TokenBreakdown
     cost: Annotated[float, Field(json_schema_extra={"format": "double"})]
     messages: int
-    provider_id: str | None = Field(default=None, alias="providerId")
+    provider_id: str | None = Field(default=None)
     provenance: dict[str, Any] | None = None
-    cost_provenance: dict[str, Any] | None = Field(default=None, alias="costProvenance")
+    cost_provenance: dict[str, Any] | None = Field(default=None)

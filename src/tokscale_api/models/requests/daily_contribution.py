@@ -15,7 +15,7 @@ class DailyContribution:
     date: date
     totals: DailyTotals
     intensity: Annotated[int, Field(ge=0, le=255)]
-    token_breakdown: Annotated[TokenBreakdown, Field(alias="tokenBreakdown")]
+    token_breakdown: Annotated[TokenBreakdown, Field()]
     clients: list[SourceContribution]
-    timestamp_ms: int | None = Field(default=None, alias="timestampMs")
-    active_time_ms: int | None = Field(default=None, alias="activeTimeMs", json_schema_extra={"format": "int64"})
+    timestamp_ms: int | None = Field(default=None)
+    active_time_ms: int | None = Field(default=None, json_schema_extra={"format": "int64"})

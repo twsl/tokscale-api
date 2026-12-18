@@ -8,4 +8,4 @@ from tokscale_api.models.base import MODEL_CONFIG
 
 @dataclass(config=MODEL_CONFIG)
 class DevicePollRequest:
-    device_code: Annotated[str, Field(alias="deviceCode")]
+    device_code: Annotated[str, Field()]

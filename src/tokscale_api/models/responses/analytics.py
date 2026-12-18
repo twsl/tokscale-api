@@ -16,10 +16,10 @@ class LeaderboardResponse(AnalyticsModel):
     stats: LeaderboardStats
     entries: list[LeaderboardEntry]
     period: str
-    sort_by: Annotated[str, Field(alias="sortBy")]
+    sort_by: Annotated[str, Field()]
     limit: int
     offset: int
-    has_more: Annotated[bool, Field(alias="hasMore")]
+    has_more: Annotated[bool, Field()]
 
 
 class ProfileContribution(AnalyticsModel):
@@ -32,7 +32,7 @@ class ProfileContribution(AnalyticsModel):
 class UserProfileResponse(AnalyticsModel):
     profile: UserProfile
     contributions: list[ProfileContribution]
-    token_mix: Annotated[TokenMix, Field(alias="tokenMix")]
+    token_mix: Annotated[TokenMix, Field()]
     usage: list[UsageOverTime]
     devices: list[DeviceStats]
     period: str
@@ -40,37 +40,37 @@ class UserProfileResponse(AnalyticsModel):
 
 class FrontendLeaderboardUser(AnalyticsModel):
     rank: int
-    user_id: Annotated[str, Field(alias="userId")]
+    user_id: Annotated[str, Field()]
     username: str
-    display_name: Annotated[str | None, Field(alias="displayName")]
-    avatar_url: Annotated[str | None, Field(alias="avatarUrl")]
-    total_tokens: Annotated[int, Field(alias="totalTokens")]
-    total_cost: Annotated[float, Field(alias="totalCost")]
+    display_name: Annotated[str | None, Field()]
+    avatar_url: Annotated[str | None, Field()]
+    total_tokens: Annotated[int, Field()]
+    total_cost: Annotated[float, Field()]
 
 
 class FrontendLeaderboardPagination(AnalyticsModel):
     page: int
     limit: int
-    total_users: Annotated[int, Field(alias="totalUsers")]
-    total_pages: Annotated[int, Field(alias="totalPages")]
-    has_next: Annotated[bool, Field(alias="hasNext")]
-    has_prev: Annotated[bool, Field(alias="hasPrev")]
+    total_users: Annotated[int, Field()]
+    total_pages: Annotated[int, Field()]
+    has_next: Annotated[bool, Field()]
+    has_prev: Annotated[bool, Field()]
 
 
 class FrontendLeaderboardStats(AnalyticsModel):
-    ranked_users: Annotated[int, Field(alias="rankedUsers")]
-    unique_users: Annotated[int, Field(alias="uniqueUsers")]
-    total_tokens: Annotated[int, Field(alias="totalTokens")]
-    total_cost: Annotated[float, Field(alias="totalCost")]
+    ranked_users: Annotated[int, Field()]
+    unique_users: Annotated[int, Field()]
+    total_tokens: Annotated[int, Field()]
+    total_cost: Annotated[float, Field()]
 
 
 class LegacyLeaderboardEntry(AnalyticsModel):
     rank: int
     username: str
-    avatar_url: Annotated[str | None, Field(alias="avatarUrl")]
-    total_tokens: Annotated[int, Field(alias="totalTokens")]
-    total_cost: Annotated[float, Field(alias="totalCost")]
-    submission_count: Annotated[int, Field(alias="submissionCount")]
+    avatar_url: Annotated[str | None, Field()]
+    total_tokens: Annotated[int, Field()]
+    total_cost: Annotated[float, Field()]
+    submission_count: Annotated[int, Field()]
 
 
 class FrontendLeaderboardResponse(AnalyticsModel):
@@ -78,11 +78,11 @@ class FrontendLeaderboardResponse(AnalyticsModel):
     pagination: FrontendLeaderboardPagination
     stats: FrontendLeaderboardStats
     period: str
-    sort_by: Annotated[str, Field(alias="sortBy")]
+    sort_by: Annotated[str, Field()]
     entries: list[LegacyLeaderboardEntry]
     limit: int
     offset: int
-    has_more: Annotated[bool, Field(alias="hasMore")]
+    has_more: Annotated[bool, Field()]
 
 
 class ProfileDateRange(AnalyticsModel):
@@ -93,24 +93,24 @@ class ProfileDateRange(AnalyticsModel):
 class PublicProfileUser(AnalyticsModel):
     id: str
     username: str
-    display_name: Annotated[str | None, Field(alias="displayName")]
-    avatar_url: Annotated[str | None, Field(alias="avatarUrl")]
-    created_at: Annotated[datetime | None, Field(alias="createdAt")]
+    display_name: Annotated[str | None, Field()]
+    avatar_url: Annotated[str | None, Field()]
+    created_at: Annotated[datetime | None, Field()]
     rank: int | None
-    rank_date_range: Annotated[ProfileDateRange | None, Field(alias="rankDateRange")]
+    rank_date_range: Annotated[ProfileDateRange | None, Field()]
 
 
 class PublicProfileStats(AnalyticsModel):
-    total_tokens: Annotated[int, Field(alias="totalTokens")]
-    total_cost: Annotated[float, Field(alias="totalCost")]
-    input_tokens: Annotated[int, Field(alias="inputTokens")]
-    output_tokens: Annotated[int, Field(alias="outputTokens")]
-    cache_read_tokens: Annotated[int, Field(alias="cacheReadTokens")]
-    cache_write_tokens: Annotated[int, Field(alias="cacheWriteTokens")]
-    reasoning_tokens: Annotated[int, Field(alias="reasoningTokens")]
-    submission_count: Annotated[int, Field(alias="submissionCount")]
-    active_days: Annotated[int, Field(alias="activeDays")]
-    session_count: Annotated[int, Field(alias="sessionCount")]
+    total_tokens: Annotated[int, Field()]
+    total_cost: Annotated[float, Field()]
+    input_tokens: Annotated[int, Field()]
+    output_tokens: Annotated[int, Field()]
+    cache_read_tokens: Annotated[int, Field()]
+    cache_write_tokens: Annotated[int, Field()]
+    reasoning_tokens: Annotated[int, Field()]
+    submission_count: Annotated[int, Field()]
+    active_days: Annotated[int, Field()]
+    session_count: Annotated[int, Field()]
 
 
 class ProfileDayTotals(AnalyticsModel):
@@ -122,8 +122,8 @@ class ProfileDayTotals(AnalyticsModel):
 class ProfileTokenBreakdown(AnalyticsModel):
     input: int
     output: int
-    cache_read: Annotated[int, Field(alias="cacheRead")]
-    cache_write: Annotated[int, Field(alias="cacheWrite")]
+    cache_read: Annotated[int, Field()]
+    cache_write: Annotated[int, Field()]
     reasoning: int
 
 
@@ -135,7 +135,7 @@ class ProfileModelBreakdown(ProfileTokenBreakdown):
 
 class ProfileClientBreakdown(AnalyticsModel):
     client: str
-    model_id: Annotated[str, Field(alias="modelId")]
+    model_id: Annotated[str, Field()]
     models: dict[str, ProfileModelBreakdown]
     tokens: ProfileTokenBreakdown
     cost: float
@@ -144,10 +144,10 @@ class ProfileClientBreakdown(AnalyticsModel):
 
 class ProfileGraphContribution(AnalyticsModel):
     date: date
-    timestamp_ms: Annotated[int | None, Field(alias="timestampMs")]
+    timestamp_ms: Annotated[int | None, Field()]
     totals: ProfileDayTotals
     intensity: int
-    token_breakdown: Annotated[ProfileTokenBreakdown, Field(alias="tokenBreakdown")]
+    token_breakdown: Annotated[ProfileTokenBreakdown, Field()]
     clients: list[ProfileClientBreakdown]
 
 
@@ -161,19 +161,19 @@ class ProfileModelUsage(AnalyticsModel):
 class PublicProfileResponse(AnalyticsModel):
     user: PublicProfileUser
     stats: PublicProfileStats
-    date_range: Annotated[ProfileDateRange, Field(alias="dateRange")]
-    chart_range: Annotated[ProfileDateRange, Field(alias="chartRange")]
+    date_range: Annotated[ProfileDateRange, Field()]
+    chart_range: Annotated[ProfileDateRange, Field()]
     period: str
-    updated_at: Annotated[datetime | None, Field(alias="updatedAt")]
-    submission_freshness: Annotated[Any | None, Field(alias="submissionFreshness")]
+    updated_at: Annotated[datetime | None, Field()]
+    submission_freshness: Annotated[Any | None, Field()]
     clients: list[str]
     models: list[str]
-    mcp_servers: Annotated[list[str], Field(alias="mcpServers")]
-    has_backfill: Annotated[bool, Field(alias="hasBackfill")]
-    model_usage: Annotated[list[ProfileModelUsage], Field(alias="modelUsage")]
+    mcp_servers: Annotated[list[str], Field()]
+    has_backfill: Annotated[bool, Field()]
+    model_usage: Annotated[list[ProfileModelUsage], Field()]
     contributions: list[ProfileGraphContribution]
     profile: UserProfile
-    legacy_contributions: Annotated[list[ProfileContribution], Field(alias="legacyContributions")]
-    token_mix: Annotated[TokenMix, Field(alias="tokenMix")]
+    legacy_contributions: Annotated[list[ProfileContribution], Field()]
+    token_mix: Annotated[TokenMix, Field()]
     usage: list[UsageOverTime]
     devices: list[DeviceStats]

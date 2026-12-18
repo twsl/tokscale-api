@@ -47,6 +47,11 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-groups --all-extras --frozen
 
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Run prek
         uses: j178/prek-action@v2
         continue-on-error: true

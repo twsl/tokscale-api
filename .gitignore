@@ -171,5 +171,17 @@ cython_debug/
 # documentation build folder
 _build/
 
+# benchmarks
+.benchmarks/
+
+# codegraph
+.codegraph/
+
+# tokscale
+.tokscale/
+
+# Pytorch Lightning Logs
+lightning_logs/
+
 # db
 *.db

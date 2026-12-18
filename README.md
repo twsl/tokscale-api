@@ -1,11 +1,10 @@
 # tokscale-api
 
+
 [![Build](https://github.com/twsl/tokscale-api/actions/workflows/build.yaml/badge.svg)](https://github.com/twsl/tokscale-api/actions/workflows/build.yaml)
 [![Documentation](https://github.com/twsl/tokscale-api/actions/workflows/docs.yaml/badge.svg)](https://github.com/twsl/tokscale-api/actions/workflows/docs.yaml)
-
 <!--- [![PyPI - Package Version](https://img.shields.io/pypi/v/tokscale-api?logo=pypi&style=flat&color=orange)](https://pypi.org/project/tokscale-api/) -->
 <!--- [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/tokscale-api?logo=pypi&style=flat&color=blue)](https://pypi.org/project/tokscale-api/) -->
-
 [![Docs with MkDocs](https://img.shields.io/badge/MkDocs-docs?style=flat&logo=materialformkdocs&logoColor=white&color=%23526CFE)](https://squidfunk.github.io/mkdocs-material/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![linting: ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -35,16 +34,15 @@ Now it's a fun little toy project for `fastapi` and `nicegui` with OAuth support
 ## Installation
 
 With `pip`:
-
 ```bash
 python -m pip install tokscale-api
 ```
 
 With [`uv`](https://docs.astral.sh/uv/):
-
 ```bash
 uv add tokscale-api
 ```
+
 
 ## How to use it
 
@@ -150,11 +148,13 @@ app = create_app()
 uvicorn.run(app, host="127.0.0.1", port=3000)
 ```
 
+
 ## Docs
 
 ```bash
 uv run mkdocs build -f ./mkdocs.yml -d ./_build/ --strict
 ```
+
 
 ## Update template
 

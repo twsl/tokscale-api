@@ -5,9 +5,10 @@ edit_uri: edit/main/docs/
 copyright: Copyright &copy; 2026 twsl
 
 nav:
-  - Home: index.md
-  - Social: SOCIAL_FEATURE.md
-  - Container Setup: CONTAINER_SETUP.md
+  - Home:
+      - Overview: index.md
+      - Social: SOCIAL_FEATURE.md
+      - Container Setup: CONTAINER_SETUP.md
   - API: $api/tokscale_api.***
   - Examples: notebooks/index.md
 

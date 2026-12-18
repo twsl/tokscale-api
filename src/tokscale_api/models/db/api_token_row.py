@@ -1,4 +1,4 @@
-from sqlalchemy import String
+from sqlalchemy import JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tokscale_api.models.db.base import Base
@@ -11,3 +11,4 @@ class ApiTokenRow(Base):
     username: Mapped[str] = mapped_column(String, nullable=False)
     avatar_url: Mapped[str | None] = mapped_column(String, nullable=True)
     display_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    groups: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)

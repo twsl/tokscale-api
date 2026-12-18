@@ -14,7 +14,9 @@ class Settings:
     oauth_callback_url: str | None = None
     oauth_client_id: str | None = None
     oauth_client_secret: str | None = None
+    oauth_groups_allowed: tuple[str, ...] = ()
     oauth_display_name_field: str = "name"
+    oauth_groups_field: str | None = None
     oauth_scopes: str = "openid profile email"
     oauth_token_url: str | None = None
     oauth_username_field: str = "sub"
@@ -80,9 +82,21 @@ class Settings:
             oauth_callback_url=f"{base_url}/oauth/callback" if oauth_client_id is not None else None,
             oauth_client_id=oauth_client_id,
             oauth_client_secret=oauth_client_secret,
+            oauth_groups_allowed=tuple(
+                group.strip() for group in os.getenv("OAUTH_GROUPS_ALLOWED", "").split(",") if group.strip()
+            ),
             oauth_display_name_field=("name" if use_github_oauth else os.getenv("OAUTH_DISPLAY_NAME_FIELD", "name")),
+            oauth_groups_field=(
+                os.getenv("OAUTH_GROUPS_FIELD", "").strip()
+                or ("groups" if use_github_oauth and os.getenv("OAUTH_GROUPS_ALLOWED", "").strip() else None)
+            ),
             oauth_scopes=(
-                "read:user user:email" if use_github_oauth else os.getenv("OAUTH_SCOPES", "openid profile email")
+                "read:user user:email read:org"
+                if use_github_oauth
+                and (os.getenv("OAUTH_GROUPS_ALLOWED", "").strip() or os.getenv("OAUTH_GROUPS_FIELD", "").strip())
+                else "read:user user:email"
+                if use_github_oauth
+                else os.getenv("OAUTH_SCOPES", "openid profile email")
             ),
             oauth_token_url=("https://github.com/login/oauth/access_token" if use_github_oauth else oauth_token_url),
             oauth_username_field=("login" if use_github_oauth else os.getenv("OAUTH_USERNAME_FIELD", "sub")),

@@ -2,12 +2,13 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
+from uuid import uuid4
 
 from pydantic import TypeAdapter
 from sqlalchemy import func, select
 
 from tokscale_api.core.database import SessionFactory, utc_now
-from tokscale_api.models.db import SubmissionRow
+from tokscale_api.models.db import SubmissionReceiptRow, SubmissionRow
 from tokscale_api.models.exceptions import SubmissionValidationError
 from tokscale_api.models.requests import (
     DailyContribution,
@@ -38,6 +39,7 @@ class SubmissionStore:
         self._response_adapter = TypeAdapter(SubmitResponse)
         self._submissions: dict[str, SubmitResponse] = {}
         self._payloads: dict[str, TokenContributionData] = {}
+        self._receipts: dict[str, SubmissionReceiptRow] = {}
 
     def get(self, submission_id: str) -> SubmitResponse | None:
         if self._session_factory is not None:
@@ -56,6 +58,51 @@ class SubmissionStore:
                     return None
                 return self._payload_adapter.validate_json(row.payload_json)
         return self._payloads.get(submission_id)
+
+    def record_receipt(
+        self,
+        user: UserIdentity,
+        submission_id: str,
+        raw_payload_json: str,
+        payload: TokenContributionData,
+    ) -> None:
+        receipt_id = f"rcpt_{uuid4().hex}"
+        raw_payload = raw_payload_json.encode("utf-8")
+        receipt = SubmissionReceiptRow(
+            receipt_id=receipt_id,
+            submission_id=submission_id,
+            username=user.username,
+            payload_sha256=sha256(raw_payload).hexdigest(),
+            raw_payload_json=raw_payload_json,
+            device_id=payload.device.id if payload.device else None,
+            device_name=payload.device.name if payload.device else None,
+            schema_version=2
+            if payload.device
+            else (1 if any(c.timestamp_ms is not None for c in payload.contributions) else 0),
+            backfill_origin=(payload.provenance or {}).get("origin") if isinstance(payload.provenance, dict) else None,
+            received_at=utc_now(),
+        )
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                session.add(receipt)
+                session.commit()
+            return
+        self._receipts[receipt_id] = receipt
+
+    def get_receipts(self, username: str) -> list[SubmissionReceiptRow]:
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                rows = (
+                    session.execute(
+                        select(SubmissionReceiptRow)
+                        .where(SubmissionReceiptRow.username == username)
+                        .order_by(SubmissionReceiptRow.received_at.desc())
+                    )
+                    .scalars()
+                    .all()
+                )
+                return list(rows)
+        return [receipt for receipt in self._receipts.values() if receipt.username == username]
 
     def add(self, user: UserIdentity, payload: TokenContributionData, response: SubmitResponse) -> None:
         if response.submission_id is None:
@@ -308,9 +355,16 @@ class SubmissionService:
         self._store = store or SubmissionStore()
         self._payload_adapter = TypeAdapter(TokenContributionData)
 
-    def submit(self, user: UserIdentity, payload: TokenContributionData) -> SubmitResponse:
+    def submit(
+        self,
+        user: UserIdentity,
+        payload: TokenContributionData,
+        raw_payload: str | None = None,
+    ) -> SubmitResponse:
         self._validate_date_ranges(payload)
         submission_id = self._submission_id(user, payload)
+        if raw_payload is not None:
+            self._store.record_receipt(user, submission_id, raw_payload, payload)
         existing = self._store.get(submission_id)
         existing_payload = self._store.get_payload(submission_id) if existing is not None else None
         mode = "create"
@@ -335,7 +389,6 @@ class SubmissionService:
         )
         self._store.add(user, payload, response)
         response.metrics = self._user_metrics(user.username, payload)
-        self._store.add(user, payload, response)
         return response
 
     @staticmethod
@@ -473,7 +526,7 @@ class SubmissionService:
         merged = deepcopy(existing)
         replaced_clients = full_history_clients | complete_day_clients
         source_map = {
-            (source.client, source.model_id, source.provider_id): source
+            (source.client, source.model_id): source
             for source in merged.clients
             if source.client not in replaced_clients
         }
@@ -503,7 +556,7 @@ class SubmissionService:
                 recount_applied = True
 
         for source in incoming.clients:
-            key = (source.client, source.model_id, source.provider_id)
+            key = (source.client, source.model_id)
             old_source = source_map.get(key)
             if old_source is None:
                 source_map[key] = deepcopy(source)
@@ -512,6 +565,12 @@ class SubmissionService:
                 setattr(old_source.tokens, field, max(getattr(old_source.tokens, field), getattr(source.tokens, field)))
             old_source.cost = max(old_source.cost, source.cost)
             old_source.messages = max(old_source.messages, source.messages)
+            providers = {
+                provider.strip()
+                for provider in ((old_source.provider_id or "").split(", ") + (source.provider_id or "").split(", "))
+                if provider.strip()
+            }
+            old_source.provider_id = ", ".join(sorted(providers)) if providers else None
             old_source.provenance = deepcopy(source.provenance or old_source.provenance)
 
         merged.clients = list(source_map.values())

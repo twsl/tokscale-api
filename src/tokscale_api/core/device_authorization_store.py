@@ -46,6 +46,8 @@ class DeviceAuthorizationStore:
                     return
                 row.username = user.username
                 row.avatar_url = user.avatar_url
+                row.display_name = user.display_name
+                row.groups = list(user.groups)
                 session.commit()
             return
         authorization = self._authorizations.get(device_code)
@@ -76,13 +78,19 @@ class DeviceAuthorizationStore:
             username=authorization.user.username if authorization.user is not None else None,
             avatar_url=authorization.user.avatar_url if authorization.user is not None else None,
             display_name=authorization.user.display_name if authorization.user is not None else None,
+            groups=list(authorization.user.groups) if authorization.user is not None else None,
             token=authorization.token,
         )
 
     @staticmethod
     def _authorization_from_row(row: DeviceAuthorizationRow) -> DeviceAuthorization:
         user = (
-            UserIdentity(username=row.username, avatar_url=row.avatar_url, display_name=row.display_name)
+            UserIdentity(
+                username=row.username,
+                avatar_url=row.avatar_url,
+                display_name=row.display_name,
+                groups=tuple(row.groups or ()),
+            )
             if row.username is not None
             else None
         )

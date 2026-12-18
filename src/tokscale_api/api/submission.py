@@ -1,7 +1,9 @@
+import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from pydantic import TypeAdapter, ValidationError
 
 from tokscale_api.api.dependencies import get_current_user, get_submission_service
 from tokscale_api.core import SubmissionService, SubmissionValidationError, UserIdentity
@@ -23,12 +25,22 @@ router = APIRouter(prefix="/api", tags=["Submission"])
     },
     summary="Submit usage data",
 )
-def submit_usage(
-    payload: TokenContributionData,
+async def submit_usage(
+    request: Request,
     user: Annotated[UserIdentity, Depends(get_current_user)],
     submission_service: Annotated[SubmissionService, Depends(get_submission_service)],
 ) -> SubmitResponse | JSONResponse:
+    raw_body = await request.body()
     try:
-        return submission_service.submit(user, payload)
+        raw_payload = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return error_response(status_code=400, error="Invalid JSON body", details=["Request body must be valid JSON"])
+    try:
+        payload = TypeAdapter(TokenContributionData).validate_python(raw_payload)
+    except ValidationError as error:
+        details = [f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors()]
+        return error_response(status_code=400, error="Submission validation failed", details=details)
+    try:
+        return submission_service.submit(user, payload, raw_payload=raw_body.decode("utf-8"))
     except SubmissionValidationError as error:
         return error_response(status_code=400, error="Submission validation failed", details=error.details)

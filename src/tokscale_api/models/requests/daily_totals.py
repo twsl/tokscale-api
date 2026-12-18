@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 from pydantic.dataclasses import dataclass
@@ -12,3 +12,4 @@ class DailyTotals:
     cost: Annotated[float, Field(json_schema_extra={"format": "double"})]
     messages: int
     cost_is_complete: bool | None = Field(default=None, alias="costIsComplete")
+    cost_provenance: dict[str, Any] | None = Field(default=None, alias="costProvenance")

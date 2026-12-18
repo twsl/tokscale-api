@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String
+from sqlalchemy import JSON, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tokscale_api.models.db.base import Base
@@ -17,4 +17,5 @@ class DeviceAuthorizationRow(Base):
     username: Mapped[str | None] = mapped_column(String, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String, nullable=True)
     display_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    groups: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     token: Mapped[str | None] = mapped_column(String, nullable=True)

@@ -62,6 +62,11 @@ def init_database(session_factory: sessionmaker[Session]) -> None:
                     )
                 else:
                     connection.execute(text(f'ALTER TABLE "{table_name}" ADD COLUMN display_name VARCHAR'))
+            if "groups" not in columns:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(text(f'ALTER TABLE "{table_name}" ADD COLUMN IF NOT EXISTS groups JSON'))
+                else:
+                    connection.execute(text(f'ALTER TABLE "{table_name}" ADD COLUMN groups JSON'))
 
 
 def utc_now() -> datetime:

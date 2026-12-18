@@ -16,9 +16,11 @@ class UserProfileService:
     def get_user_profile(self, username: str, period: str = "all") -> UserProfile | None:
         period_start, period_end = self._parse_period(period)
         aggregate = self._submission_store.get_user_aggregate(username, period_start, period_end)
-        if aggregate is None:
-            return None
         user = self._token_store.get_by_username(username)
+        if aggregate is None:
+            if user is None:
+                return None
+            return UserProfile(username=username, avatar_url=user.avatar_url)
         payloads = self._submission_store.get_user_payloads(username)
         active_days = self._count_active_days(payloads, period_start, period_end)
         return UserProfile(
@@ -224,6 +226,17 @@ class UserProfileService:
         elif period == "last-month":
             period_end = today.replace(day=1) - timedelta(days=1)
             return period_end.replace(day=1), period_end
+        elif period.startswith("custom:"):
+            parts = period.split(":", 2)
+            if len(parts) == 3:
+                try:
+                    custom_start = date.fromisoformat(parts[1])
+                    custom_end = date.fromisoformat(parts[2])
+                    if custom_start <= custom_end:
+                        return custom_start, custom_end
+                except ValueError:
+                    pass
+            return None, None
         elif period == "week":
             return today - timedelta(days=6), today
         else:

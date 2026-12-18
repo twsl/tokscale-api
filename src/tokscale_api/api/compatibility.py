@@ -15,6 +15,7 @@ from tokscale_api.services.group_service import Group, group_json
 router = APIRouter(prefix="/api", tags=["Compatibility"])
 USERNAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+DEVICE_ID = re.compile(r"^[A-Za-z0-9._:-]{1,96}$")
 
 
 class _DeviceContribution(TypedDict):
@@ -111,7 +112,7 @@ def user_devices(username: Annotated[str, Path(pattern=USERNAME.pattern)], reque
 @router.get("/users/{username}/devices/{device_id}")
 def user_device(
     username: Annotated[str, Path(pattern=USERNAME.pattern)],
-    device_id: Annotated[str, Path(pattern=UUID.pattern)],
+    device_id: Annotated[str, Path(pattern=DEVICE_ID.pattern, max_length=96)],
     request: Request,
 ) -> dict[str, object]:
     profile = request.app.state.user_profile_service.get_user_profile(username)
@@ -168,7 +169,32 @@ def user_groups(username: Annotated[str, Path(pattern=USERNAME.pattern)], reques
         request.app.state.token_store.get_by_username(username) if hasattr(request.app.state, "token_store") else None
     )
     groups = request.app.state.group_service.list_groups(user)
-    return {"groups": [group_json(group) for group in groups if username in group.members]}
+    result = [group_json(group) for group in groups if username in group.members]
+    names = {group["name"] for group in result}
+    if user is not None:
+        for group_name in user.groups:
+            if group_name in names:
+                continue
+            names.add(group_name)
+            result.append(
+                {
+                    "id": f"resolved:{group_name}",
+                    "name": group_name,
+                    "slug": group_name,
+                    "description": None,
+                    "avatarUrl": None,
+                    "isPublic": True,
+                    "timeZone": "UTC",
+                    "weekStartsOn": 1,
+                    "createdBy": None,
+                    "createdAt": None,
+                    "updatedAt": None,
+                    "owner": None,
+                    "memberCount": 1,
+                    "source": "resolved",
+                }
+            )
+    return {"groups": result}
 
 
 @router.get("/me/stats")
@@ -277,7 +303,9 @@ def settings_token(token_id: Annotated[str, Path(pattern=UUID.pattern)], request
 
 
 @router.patch("/settings/devices/{device_id}")
-async def settings_device(device_id: Annotated[str, Path(pattern=UUID.pattern)], request: Request) -> dict[str, object]:
+async def settings_device(
+    device_id: Annotated[str, Path(pattern=DEVICE_ID.pattern, max_length=96)], request: Request
+) -> dict[str, object]:
     user = _required_user(request, cookie_only=True)
     try:
         body = await request.json()

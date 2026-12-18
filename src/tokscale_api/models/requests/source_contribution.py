@@ -16,3 +16,4 @@ class SourceContribution:
     messages: int
     provider_id: str | None = Field(default=None, alias="providerId")
     provenance: dict[str, Any] | None = None
+    cost_provenance: dict[str, Any] | None = Field(default=None, alias="costProvenance")

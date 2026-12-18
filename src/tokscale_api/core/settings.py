@@ -7,7 +7,7 @@ from tokscale_api.models.user_identity import UserIdentity
 @dataclass(frozen=True)
 class Settings:
     base_url: str = "https://tokscale.ai"
-    favicon_url: str = "https://tokscale.ai/favicon.ico"
+    favicon_url: str | None = None
     verification_url: str = "https://tokscale.ai/device"
     bootstrap_token: str | None = None
     bootstrap_user: UserIdentity | None = None
@@ -17,7 +17,9 @@ class Settings:
     oauth_callback_url: str | None = None
     oauth_client_id: str | None = None
     oauth_client_secret: str | None = None
+    oauth_groups_allowed: tuple[str, ...] = ()
     oauth_display_name_field: str = "name"
+    oauth_groups_field: str | None = None
     oauth_provider_name: str = "OAuth"
     oauth_scopes: str = "openid profile email"
     oauth_token_url: str | None = None
@@ -37,7 +39,7 @@ class Settings:
     @classmethod
     def from_environment(cls) -> "Settings":
         base_url = os.getenv("TOKSCALE_API_URL", "https://tokscale.ai").rstrip("/")
-        favicon_url = os.getenv("TOKSCALE_FAVICON_URL", f"{base_url}/favicon.ico")
+        favicon_url = os.getenv("TOKSCALE_FAVICON_URL")
         bootstrap_token = os.getenv("TOKSCALE_BOOTSTRAP_TOKEN")
         bootstrap_username = os.getenv("TOKSCALE_BOOTSTRAP_USERNAME")
         bootstrap_avatar_url = os.getenv("TOKSCALE_BOOTSTRAP_AVATAR_URL")
@@ -86,12 +88,19 @@ class Settings:
         oauth_username_field = os.getenv("OAUTH_USERNAME_FIELD", "sub")
         oauth_avatar_url_field = os.getenv("OAUTH_AVATAR_URL_FIELD", "picture")
         oauth_display_name_field = os.getenv("OAUTH_DISPLAY_NAME_FIELD", "name")
+        oauth_groups_allowed = tuple(
+            group.strip() for group in os.getenv("OAUTH_GROUPS_ALLOWED", "").split(",") if group.strip()
+        )
+        oauth_groups_field = os.getenv("OAUTH_GROUPS_FIELD", "").strip() or None
         if use_github_oauth:
             oauth_authorization_url = "https://github.com/login/oauth/authorize"
             oauth_avatar_url_field = "avatar_url"
             oauth_display_name_field = "name"
             oauth_provider_name = os.getenv("OAUTH_PROVIDER_NAME", "GitHub")
             oauth_scopes = "read:user user:email"
+            if oauth_groups_allowed or oauth_groups_field:
+                oauth_scopes = f"{oauth_scopes} read:org"
+                oauth_groups_field = oauth_groups_field or "groups"
             oauth_token_url = "https://github.com/login/oauth/access_token"  # noqa: S105
             oauth_username_field = "login"
             oauth_userinfo_url = "https://api.github.com/user"
@@ -112,7 +121,9 @@ class Settings:
             oauth_callback_url=f"{base_url}/oauth/callback" if oauth_client_id is not None else None,
             oauth_client_id=oauth_client_id,
             oauth_client_secret=oauth_client_secret,
+            oauth_groups_allowed=oauth_groups_allowed,
             oauth_display_name_field=oauth_display_name_field,
+            oauth_groups_field=oauth_groups_field,
             oauth_provider_name=oauth_provider_name,
             oauth_scopes=oauth_scopes,
             oauth_token_url=oauth_token_url,

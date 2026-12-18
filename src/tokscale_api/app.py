@@ -3,6 +3,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRouter
+import httpx2
 from nicegui import ui
 
 from tokscale_api.__about__ import __version__
@@ -77,6 +78,8 @@ def create_app(
     application.state.submission_service = submission_service or SubmissionService(store=submission_store)
     token_store = application.state.auth_service._token_store
     application.state.token_store = token_store
+    if application_settings.use_github_oauth:
+        _reconcile_public_github_groups(token_store)
     application.state.group_service = GroupService(session_factory)
     application.state.leaderboard_service = LeaderboardService(
         submission_store=submission_store, token_store=token_store
@@ -94,6 +97,28 @@ def create_app(
     application.include_router(_health_router())
     _register_exception_handlers(application)
     return application
+
+
+def _reconcile_public_github_groups(token_store: TokenStore) -> None:
+    for identity in token_store.list_identities():
+        try:
+            response = httpx2.get(
+                f"https://api.github.com/users/{identity.username}/orgs",
+                headers={"Accept": "application/vnd.github+json"},
+                timeout=5.0,
+            )
+            response.raise_for_status()
+        except httpx2.HTTPError:
+            continue
+        organizations = response.json()
+        if not isinstance(organizations, list):
+            continue
+        groups = tuple(
+            organization["login"]
+            for organization in organizations
+            if isinstance(organization, dict) and isinstance(organization.get("login"), str) and organization["login"]
+        )
+        token_store.merge_groups_for_user(identity.username, groups)
 
 
 def _health_router() -> APIRouter:
@@ -146,6 +171,9 @@ def _oauth_service(
             username_field=settings.oauth_username_field,
             avatar_url_field=settings.oauth_avatar_url_field,
             display_name_field=settings.oauth_display_name_field,
+            allowed_groups=settings.oauth_groups_allowed,
+            groups_field=settings.oauth_groups_field,
+            use_github_oauth=settings.use_github_oauth,
         ),
     )
 

@@ -28,12 +28,14 @@ class TokenStore:
                         username=user.username,
                         avatar_url=user.avatar_url,
                         display_name=user.display_name,
+                        groups=list(user.groups),
                     )
                     session.add(row)
                 else:
                     row.username = user.username
                     row.avatar_url = user.avatar_url
                     row.display_name = user.display_name
+                    row.groups = list(user.groups)
                 metadata = session.get(ApiTokenMetadataRow, token)
                 if metadata is None:
                     session.add(
@@ -169,8 +171,74 @@ class TokenStore:
                 row = session.get(ApiTokenRow, token)
                 if row is None:
                     return None
-                return UserIdentity(username=row.username, avatar_url=row.avatar_url, display_name=row.display_name)
+                return UserIdentity(
+                    username=row.username,
+                    avatar_url=row.avatar_url,
+                    display_name=row.display_name,
+                    groups=tuple(row.groups or ()),
+                )
         return self._tokens.get(token)
+
+    def list_identities(self) -> list[UserIdentity]:
+        identities: dict[str, UserIdentity] = {}
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                rows = session.execute(select(ApiTokenRow)).scalars().all()
+                for row in rows:
+                    identity = UserIdentity(
+                        username=row.username,
+                        avatar_url=row.avatar_url,
+                        display_name=row.display_name,
+                        groups=tuple(row.groups or ()),
+                    )
+                    existing = identities.get(identity.username)
+                    if existing is None:
+                        identities[identity.username] = identity
+                        continue
+                    identities[identity.username] = UserIdentity(
+                        username=identity.username,
+                        avatar_url=identity.avatar_url or existing.avatar_url,
+                        display_name=identity.display_name or existing.display_name,
+                        groups=tuple(dict.fromkeys((*existing.groups, *identity.groups))),
+                    )
+        else:
+            for identity in self._tokens.values():
+                existing = identities.get(identity.username)
+                if existing is None:
+                    identities[identity.username] = identity
+                    continue
+                identities[identity.username] = UserIdentity(
+                    username=identity.username,
+                    avatar_url=identity.avatar_url or existing.avatar_url,
+                    display_name=identity.display_name or existing.display_name,
+                    groups=tuple(dict.fromkeys((*existing.groups, *identity.groups))),
+                )
+        return sorted(identities.values(), key=lambda identity: identity.username.casefold())
+
+    def merge_groups_for_user(self, username: str, groups: tuple[str, ...] | list[str]) -> int:
+        resolved = tuple(dict.fromkeys(group.strip() for group in groups if group.strip()))
+        if not resolved:
+            return 0
+        if self._session_factory is not None:
+            with self._session_factory() as session:
+                rows = session.execute(select(ApiTokenRow).where(ApiTokenRow.username == username)).scalars().all()
+                count = len(rows)
+                for row in rows:
+                    row.groups = list(dict.fromkeys((*tuple(row.groups or ()), *resolved)))
+                session.commit()
+                return count
+        count = 0
+        for token, identity in list(self._tokens.items()):
+            if identity.username != username:
+                continue
+            self._tokens[token] = UserIdentity(
+                username=identity.username,
+                avatar_url=identity.avatar_url,
+                display_name=identity.display_name,
+                groups=tuple(dict.fromkeys((*identity.groups, *resolved))),
+            )
+            count += 1
+        return count
 
     def get_by_username(self, username: str) -> UserIdentity | None:
         if self._session_factory is not None:
@@ -186,7 +254,12 @@ class TokenStore:
                     row = session.execute(stmt).scalar_one_or_none()
                 if row is None:
                     return None
-                return UserIdentity(username=row.username, avatar_url=row.avatar_url, display_name=row.display_name)
+                return UserIdentity(
+                    username=row.username,
+                    avatar_url=row.avatar_url,
+                    display_name=row.display_name,
+                    groups=tuple(row.groups or ()),
+                )
         matching_users = [user for user in self._tokens.values() if user.username == username]
         return next((user for user in matching_users if user.display_name is not None), None) or next(
             iter(matching_users), None

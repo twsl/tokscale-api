@@ -13,3 +13,4 @@ class TokenBreakdown:
     cache_read: Annotated[int, Field(alias="cacheRead", json_schema_extra={"format": "int64"})]
     cache_write: Annotated[int, Field(alias="cacheWrite", json_schema_extra={"format": "int64"})]
     reasoning: Annotated[int, Field(json_schema_extra={"format": "int64"})]
+    cache_write_1h: Annotated[int, Field(alias="cacheWrite1h", json_schema_extra={"format": "int64"})] = 0

@@ -48,6 +48,19 @@ class LeaderboardService:
             )
         return entries
 
+    def get_group_memberships(self, manual_groups: dict[str, set[str]] | None = None) -> dict[str, set[str]]:
+        memberships = {
+            group_name.strip(): set(usernames)
+            for group_name, usernames in (manual_groups or {}).items()
+            if group_name.strip()
+        }
+        for identity in self._token_store.list_identities():
+            for group_name in identity.groups:
+                normalized = group_name.strip()
+                if normalized:
+                    memberships.setdefault(normalized, set()).add(identity.username)
+        return memberships
+
     def get_leaderboard_stats(
         self, period: str = "all", period_start: date | None = None, period_end: date | None = None
     ) -> LeaderboardStats:
@@ -104,50 +117,71 @@ class LeaderboardService:
         metric: str = "tokens",
         dimension: str = "model",
         group_members: dict[str, set[str]] | None = None,
-    ) -> tuple[dict[str, int | float], list[tuple[date, dict[str, int | float]]]]:
-        period_start, period_end = self._parse_period(period)
+        usernames: set[str] | None = None,
+        period_start: date | None = None,
+        period_end: date | None = None,
+    ) -> tuple[dict[str, int | float], list[tuple[datetime, dict[str, int | float]]]]:
+        if period_start is None and period_end is None:
+            period_start, period_end = self._parse_period(period)
         totals: dict[str, int | float] = defaultdict(float if metric == "cost" else int)
-        daily_totals: dict[date, dict[str, int | float]] = defaultdict(
-            lambda: defaultdict(float if metric == "cost" else int)
-        )
+        daily_totals: dict[date, dict[str, int | float]] = defaultdict(lambda: defaultdict(float))
 
         if dimension == "group":
-            if group_members:
-                for group_name, usernames in group_members.items():
-                    for username in usernames:
-                        for payload in self._submission_store.get_user_payloads(username):
-                            for daily in payload.contributions:
-                                if period_start and daily.date < period_start:
-                                    continue
-                                if period_end and daily.date > period_end:
-                                    continue
-                                value = daily.totals.cost if metric == "cost" else daily.totals.tokens
-                                totals[group_name] += value
-                                daily_totals[daily.date][group_name] += value
-            return dict(totals), [(day, dict(values)) for day, values in sorted(daily_totals.items())]
+            group_totals, group_daily_totals = self._get_group_totals(
+                group_members,
+                period_start,
+                period_end,
+            )
+            for group_name, (total_tokens, total_cost) in group_totals.items():
+                totals[group_name] = total_cost if metric == "cost" else total_tokens
+            for day, daily_values in group_daily_totals.items():
+                for group_name, (daily_tokens, daily_cost) in daily_values.items():
+                    daily_totals[day][group_name] = daily_cost if metric == "cost" else daily_tokens
+            daily_usage = self._fill_daily_usage(daily_totals, period_start, period_end)
+            return dict(totals), daily_usage
 
         key_field = "client" if dimension == "agent" else "model_id"
-        for payload in self._submission_store.get_all_payloads():
-            for daily in payload.contributions:
-                if period_start and daily.date < period_start:
-                    continue
-                if period_end and daily.date > period_end:
-                    continue
-                for source in daily.clients:
-                    key = getattr(source, key_field)
-                    if metric == "cost":
-                        value = source.cost
-                    else:
-                        value = (
-                            source.tokens.input
-                            + source.tokens.output
-                            + source.tokens.cache_read
-                            + source.tokens.cache_write
-                            + source.tokens.reasoning
-                        )
-                    totals[key] += value
-                    daily_totals[daily.date][key] += value
-        return dict(totals), [(day, dict(values)) for day, values in sorted(daily_totals.items())]
+        dimension_totals, dimension_daily_totals = self._get_dimension_totals(
+            key_field,
+            period_start,
+            period_end,
+            usernames,
+        )
+        for key, (total_tokens, total_cost) in dimension_totals.items():
+            totals[key] = total_cost if metric == "cost" else total_tokens
+        for day, daily_values in dimension_daily_totals.items():
+            for key, (daily_tokens, daily_cost) in daily_values.items():
+                daily_totals[day][key] = daily_cost if metric == "cost" else daily_tokens
+        daily_usage = self._fill_daily_usage(daily_totals, period_start, period_end)
+        return dict(totals), daily_usage
+
+    @staticmethod
+    def _fill_daily_usage(
+        daily_totals: dict[date, dict[str, int | float]],
+        period_start: date | None,
+        period_end: date | None,
+    ) -> list[tuple[date, dict[str, int | float]]]:
+        if period_start is not None:
+            first_day = period_start
+        elif daily_totals:
+            first_day = min(daily_totals)
+        else:
+            return []
+
+        if period_end is not None:
+            last_day = period_end
+        elif daily_totals:
+            last_day = max(daily_totals)
+        else:
+            return []
+
+        if first_day > last_day:
+            return []
+
+        return [
+            (day, dict(daily_totals.get(day, {})))
+            for day in (first_day + timedelta(days=offset) for offset in range((last_day - first_day).days + 1))
+        ]
 
     def get_dimension_leaderboard(
         self,
@@ -157,47 +191,36 @@ class LeaderboardService:
         limit: int = 50,
         offset: int = 0,
         group_members: dict[str, set[str]] | None = None,
+        usernames: set[str] | None = None,
+        period_start: date | None = None,
+        period_end: date | None = None,
     ) -> list[LeaderboardEntry]:
-        period_start, period_end = self._parse_period(period)
+        if period_start is None and period_end is None:
+            period_start, period_end = self._parse_period(period)
         totals: dict[str, list[int | float]] = {}
 
         if dimension == "users":
             return self.get_leaderboard(period=period, sort_by=sort_by, limit=limit, offset=offset)
 
         if dimension == "groups":
-            if group_members:
-                for group_name, usernames in group_members.items():
-                    total_tokens = 0
-                    total_cost = 0.0
-                    for username in usernames:
-                        for payload in self._submission_store.get_user_payloads(username):
-                            for daily in payload.contributions:
-                                if period_start and daily.date < period_start:
-                                    continue
-                                if period_end and daily.date > period_end:
-                                    continue
-                                total_tokens += daily.totals.tokens
-                                total_cost += daily.totals.cost
-                    totals[group_name] = [total_tokens, total_cost]
+            group_totals, _ = self._get_group_totals(
+                group_members,
+                period_start,
+                period_end,
+            )
+            totals = {
+                group_name: [total_tokens, total_cost]
+                for group_name, (total_tokens, total_cost) in group_totals.items()
+            }
         else:
             key_field = "client" if dimension == "agents" else "model_id"
-            for payload in self._submission_store.get_all_payloads():
-                for daily in payload.contributions:
-                    if period_start and daily.date < period_start:
-                        continue
-                    if period_end and daily.date > period_end:
-                        continue
-                    for source in daily.clients:
-                        key = getattr(source, key_field)
-                        total = totals.setdefault(key, [0, 0.0])
-                        total[0] += (
-                            source.tokens.input
-                            + source.tokens.output
-                            + source.tokens.cache_read
-                            + source.tokens.cache_write
-                            + source.tokens.reasoning
-                        )
-                        total[1] += source.cost
+            dimension_totals, _ = self._get_dimension_totals(
+                key_field,
+                period_start,
+                period_end,
+                usernames,
+            )
+            totals = {key: [total_tokens, total_cost] for key, (total_tokens, total_cost) in dimension_totals.items()}
 
         ranked = sorted(
             totals.items(),
@@ -230,12 +253,103 @@ class LeaderboardService:
             )
         return entries
 
+    def _get_dimension_totals(
+        self,
+        key_field: str,
+        period_start: date | None,
+        period_end: date | None,
+        usernames: set[str] | None,
+    ) -> tuple[
+        dict[str, tuple[int, float]],
+        dict[date, dict[str, tuple[int, float]]],
+    ]:
+        totals: dict[str, tuple[int, float]] = {}
+        daily_totals: dict[date, dict[str, tuple[int, float]]] = defaultdict(dict)
+        payloads = (
+            [
+                payload
+                for username in sorted(usernames)
+                for payload in self._submission_store.get_user_payloads(username)
+            ]
+            if usernames is not None
+            else self._submission_store.get_all_payloads()
+        )
+
+        for payload in payloads:
+            for daily in payload.contributions:
+                if period_start is not None and daily.date < period_start:
+                    continue
+                if period_end is not None and daily.date > period_end:
+                    continue
+                for source in daily.clients:
+                    key = getattr(source, key_field)
+                    source_tokens = (
+                        source.tokens.input
+                        + source.tokens.output
+                        + source.tokens.cache_read
+                        + source.tokens.cache_write
+                        + source.tokens.reasoning
+                    )
+                    total_tokens, total_cost = totals.get(key, (0, 0.0))
+                    totals[key] = (total_tokens + source_tokens, total_cost + source.cost)
+                    daily_tokens, daily_cost = daily_totals.setdefault(daily.date, {}).setdefault(
+                        key,
+                        (0, 0.0),
+                    )
+                    daily_totals[daily.date][key] = (
+                        daily_tokens + source_tokens,
+                        daily_cost + source.cost,
+                    )
+
+        return totals, dict(daily_totals)
+
+    def _get_group_totals(
+        self,
+        group_members: dict[str, set[str]] | None,
+        period_start: date | None,
+        period_end: date | None,
+    ) -> tuple[
+        dict[str, tuple[int, float]],
+        dict[date, dict[str, tuple[int, float]]],
+    ]:
+        totals: dict[str, tuple[int, float]] = dict.fromkeys(
+            group_members or {},
+            (0, 0.0),
+        )
+        daily_totals: dict[date, dict[str, tuple[int, float]]] = defaultdict(dict)
+
+        for group_name, usernames in (group_members or {}).items():
+            total_tokens = 0
+            total_cost = 0.0
+            for username in usernames:
+                for payload in self._submission_store.get_user_payloads(username):
+                    for daily in payload.contributions:
+                        if period_start is not None and daily.date < period_start:
+                            continue
+                        if period_end is not None and daily.date > period_end:
+                            continue
+                        daily_tokens, daily_cost = daily_totals.setdefault(daily.date, {}).setdefault(
+                            group_name,
+                            (0, 0.0),
+                        )
+                        daily_totals[daily.date][group_name] = (
+                            daily_tokens + daily.totals.tokens,
+                            daily_cost + daily.totals.cost,
+                        )
+                        total_tokens += daily.totals.tokens
+                        total_cost += daily.totals.cost
+            totals[group_name] = (total_tokens, total_cost)
+
+        return totals, dict(daily_totals)
+
     @staticmethod
     def _parse_period(period: str) -> tuple[date | None, date | None]:
         today = datetime.now(UTC).date()
         if period == "all":
             return None, None
-        elif period in {"month", "this_month", "this-month"}:
+        elif period == "month":
+            return today - timedelta(days=29), today
+        elif period in {"this_month", "this-month"}:
             return today.replace(day=1), today
         elif period == "last-month":
             period_end = today.replace(day=1) - timedelta(days=1)

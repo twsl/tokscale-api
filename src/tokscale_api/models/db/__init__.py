@@ -6,6 +6,7 @@ from tokscale_api.models.db.group_invite_row import GroupInviteRow
 from tokscale_api.models.db.group_member_row import GroupMemberRow
 from tokscale_api.models.db.group_row import GroupRow
 from tokscale_api.models.db.oauth_authorization_row import OAuthAuthorizationRow
+from tokscale_api.models.db.submission_receipt_row import SubmissionReceiptRow
 from tokscale_api.models.db.submission_row import SubmissionRow
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "GroupRow",
     "OAuthAuthorizationRow",
     "SubmissionRow",
+    "SubmissionReceiptRow",
 ]

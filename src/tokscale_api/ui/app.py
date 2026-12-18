@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import httpx2
 from nicegui import core, ui
 
@@ -13,26 +15,29 @@ from tokscale_api.ui.pages import (
 )
 from tokscale_api.ui.theme import inject_theme
 
-DEFAULT_FAVICON = "https://tokscale.ai/favicon.ico"
+FAVICON_PATH = Path(__file__).parent / "static" / "favicon.ico"
 
 
-def _validate_favicon_url(url: str) -> str:
-    """Validate favicon URL resolves, otherwise return default."""
+def _validate_favicon_url(url: str | None) -> str | None:
+    """Validate favicon URL resolves, otherwise disable custom favicon."""
+    if not url:
+        return None
     try:
         response = httpx2.head(url, follow_redirects=True, timeout=2.0)
-        if response.is_success:
+        content_type = response.headers.get("content-type", "")
+        if response.is_success and content_type.lower().startswith("image/"):
             return url
     except Exception:  # noqa: S110  # nosec B110
         pass
-    return DEFAULT_FAVICON
+    return None
 
 
 def setup_nicegui(app):
-    favicon_url = _validate_favicon_url(app.state.settings.favicon_url)
+    favicon = _validate_favicon_url(app.state.settings.favicon_url) or FAVICON_PATH
     ui.run_with(
         app,
         title="Tokscale",
-        favicon=favicon_url,
+        favicon=favicon,
         dark=True,
         language="en-US",
     )

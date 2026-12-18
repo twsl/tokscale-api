@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 from pydantic.dataclasses import dataclass
@@ -16,3 +16,4 @@ class DataSummary:
     max_cost_in_single_day: Annotated[float, Field(alias="maxCostInSingleDay", json_schema_extra={"format": "double"})]
     clients: list[str]
     models: list[str]
+    cost_provenance: dict[str, Any] | None = Field(default=None, alias="costProvenance")

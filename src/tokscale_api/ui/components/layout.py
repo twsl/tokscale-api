@@ -1,6 +1,11 @@
+from pathlib import Path
+
 from nicegui import ui
 
 from tokscale_api.ui.theme import NICEGUI_BRAND_COLORS
+
+THEME_COOKIE = "tk_theme"
+LOGO_PATH = Path(__file__).parent.parent / "static" / "logo.png"
 
 
 def _username(user: object) -> str | None:
@@ -15,7 +20,8 @@ def page_header(user: object | None = None):
     show_leaderboard = settings.can_view_leaderboard(username)
     home_target = "/leaderboard" if show_leaderboard else f"/u/{username}" if username else "/login"
     with ui.header().classes("tk-header items-center justify-between px-4 py-2"):
-        with ui.link(target=home_target).classes("no-underline"):
+        with ui.link(target=home_target).classes("no-underline flex items-center gap-2"):
+            ui.image(LOGO_PATH).props('alt="" no-spinner no-transition').classes("w-8 h-8 rounded-md")
             ui.label("Tokscale").classes("text-2xl font-bold")
         with ui.row().classes("items-center gap-4"):
             if show_leaderboard:
@@ -25,8 +31,23 @@ def page_header(user: object | None = None):
                     ui.label(f"@{username}")
             else:
                 ui.link("Login", "/login").classes("no-underline")
-            dark = ui.dark_mode(True)
+            # Cookie (not localStorage) so the server renders the saved theme without a flash.
+            stored = ui.context.client.request.cookies.get(THEME_COOKIE)
+            dark = ui.dark_mode(stored != "light")
+            dark.on_value_change(
+                lambda e: ui.run_javascript(
+                    f"document.cookie = '{THEME_COOKIE}={'dark' if e.value else 'light'};"
+                    " path=/; max-age=31536000; SameSite=Lax'"
+                )
+            )
             ui.button(icon="dark_mode", on_click=dark.toggle).props("flat round dense").classes("tk-theme-toggle")
+            if username:
+                ui.button(
+                    icon="logout",
+                    on_click=lambda: ui.run_javascript(
+                        "fetch('/api/auth/logout', {method: 'POST'}).then(() => window.location.assign('/login'))"
+                    ),
+                ).props('flat round dense aria-label="Sign out"').classes("tk-header-icon").tooltip("Sign out")
 
 
 def page_layout(title: str, user: object | None = None):

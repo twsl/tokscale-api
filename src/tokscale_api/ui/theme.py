@@ -17,6 +17,32 @@ NICEGUI_BRAND_COLORS = {
 }
 
 CHART_COLORS = ["#60a5fa", "#34d399", "#fb923c", "#22d3ee", "#f472b6", "#facc15", "#a3e635", "#818cf8"]
+AGENT_COLORS = {
+    "claude": "#fb923c",
+    "claude code": "#fb923c",
+    "codex": "#60a5fa",
+    "codex cli": "#60a5fa",
+    "gemini": "#34d399",
+    "gemini cli": "#34d399",
+    "grok": "#a78bfa",
+    "grok build": "#a78bfa",
+    "openclaw": "#22d3ee",
+    "pi": "#2dd4bf",
+    "omp": "#facc15",
+    "oh my pi": "#facc15",
+    "devin": "#818cf8",
+    "devin cli": "#818cf8",
+    "antigravity": "#f472b6",
+    "antigravity cli": "#f472b6",
+    "qwen": "#38bdf8",
+    "copilot": "#f472b6",
+    "copilot cli": "#f472b6",
+    "copilot nes pandia": "#f472b6",
+    "droid": "#94a3b8",
+    "kimi": "#f87171",
+    "zcode": "#a3e635",
+    "other": "#a1a1aa",
+}
 CHART_TEXT_MUTED = "#71717a"
 CHART_DARK_TEXT_MUTED = "#a1a1aa"
 CHART_AXIS_LINE = "#d4d4d8"
@@ -33,6 +59,16 @@ HEATMAP_COLORS = {
 
 def chart_color(index: int) -> str:
     return CHART_COLORS[index % len(CHART_COLORS)]
+
+
+def agent_color(name: str) -> str:
+    normalized = name.strip().lower()
+    if normalized in AGENT_COLORS:
+        return AGENT_COLORS[normalized]
+    for prefix, color in AGENT_COLORS.items():
+        if normalized.startswith(prefix):
+            return color
+    return CHART_COLORS[sum(ord(char) for char in normalized) % len(CHART_COLORS)]
 
 
 THEME_CSS = """
@@ -249,15 +285,16 @@ body.body--light {
     --radius-lg: var(--radius);
     --radius-xl: calc(var(--radius) + 4px);
 
-    --q-primary: var(--primary);
-    --q-secondary: var(--secondary);
-    --q-accent: var(--accent);
+    /* !important beats the dark brand colors ui.colors() writes inline on <body>. */
+    --q-primary: var(--primary) !important;
+    --q-secondary: var(--secondary) !important;
+    --q-accent: var(--accent) !important;
     --q-dark: var(--foreground);
     --q-dark-page: var(--background);
-    --q-positive: rgb(52, 125, 57);
-    --q-negative: var(--destructive);
-    --q-info: var(--chart-1);
-    --q-warning: rgb(150, 102, 0);
+    --q-positive: rgb(52, 125, 57) !important;
+    --q-negative: var(--destructive) !important;
+    --q-info: var(--chart-2) !important;
+    --q-warning: rgb(150, 102, 0) !important;
 }
 
 html, body, #q-app, .nicegui-content, .q-layout, .q-page-container, .q-page {
@@ -350,11 +387,12 @@ body {
 .q-btn--flat:hover, .q-btn--outline:hover, .q-tab:hover {
     background: var(--accent) !important;
 }
-.tk-theme-toggle, .tk-theme-toggle .q-icon {
+.tk-theme-toggle, .tk-theme-toggle .q-icon,
+.tk-header-icon, .tk-header-icon .q-icon {
     background: transparent !important;
     color: inherit !important;
 }
-.tk-theme-toggle:hover {
+.tk-theme-toggle:hover, .tk-header-icon:hover {
     background: color-mix(in oklch, currentColor 14%, transparent) !important;
 }
 .q-btn.tk-period-button {
@@ -573,8 +611,7 @@ body {
     gap: 0.75rem;
     margin: 1rem 0;
 }
-.tk-profile-tabs, .tk-period-tabs, .tk-segmented,
-.tk-leaderboard-tabs {
+.tk-profile-tabs, .tk-period-tabs, .tk-segmented {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--muted);
@@ -606,23 +643,36 @@ body {
 .tk-profile-page .tk-chart-mode .q-btn.bg-primary .q-btn__content {
     color: var(--q-info) !important;
 }
-.tk-leaderboard-tabs {
-    width: fit-content;
-    display: flex;
-    align-items: center;
-    padding: 0.2rem;
-    gap: 0.1rem;
+.tk-leaderboard-header {
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
 }
-.tk-leaderboard-tabs .tk-profile-tab {
-    min-height: 2rem;
-    border: 0;
-    background: transparent;
+.tk-leaderboard-controls {
+    min-height: 2.5rem;
+}
+.tk-leaderboard-dates {
+    margin-left: auto;
+}
+.tk-leaderboard-meta {
     color: var(--muted-foreground);
+    font-size: 0.875rem;
 }
-.tk-leaderboard-tabs .tk-profile-tab--active,
-.tk-leaderboard-tabs .tk-profile-tab--active:hover {
-    background: var(--background);
-    color: var(--foreground);
+.tk-leaderboard-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+}
+.tk-leaderboard-metric {
+    min-width: 0;
+    padding: 0.85rem 1rem;
+    border-right: 1px solid var(--border);
+}
+.tk-leaderboard-metric:last-child {
+    border-right: 0;
 }
 .tk-control {
     border-radius: var(--radius);
@@ -665,28 +715,35 @@ body {
     background: color-mix(in srgb, var(--q-info) 18%, transparent);
 }
 .tk-period-tabs {
+    min-height: 2.5rem;
     display: flex;
     flex-wrap: wrap;
-    padding: 0.2rem;
-    gap: 0.1rem;
+    align-items: center;
+    padding: 0.25rem;
+    gap: 0.125rem;
 }
 .q-btn.tk-period-button {
     min-height: 2rem;
+    padding: 0 0.65rem;
     border: 0 !important;
-    border-radius: 0.4rem !important;
+    border-radius: 0.375rem !important;
     color: var(--muted-foreground) !important;
 }
-.q-btn.tk-period-button--active, .q-btn.tk-period-button--active:hover {
-    background: var(--background) !important;
+.q-btn.tk-period-button:hover {
     color: var(--foreground) !important;
+    background: var(--accent) !important;
+}
+.q-btn.tk-period-button--active, .q-btn.tk-period-button--active:hover {
+    background: color-mix(in srgb, var(--q-info) 18%, var(--muted)) !important;
+    color: var(--q-info) !important;
 }
 .q-btn.tk-period-button--active .q-btn__content, .q-btn.tk-period-button--active .q-icon {
-    color: var(--foreground) !important;
+    color: var(--q-info) !important;
 }
 .tk-profile-grid {
     display: grid;
     width: 100%;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.44fr) minmax(0, 0.56fr);
     align-items: start;
     gap: 0.85rem;
 }
@@ -719,23 +776,24 @@ body {
     font-size: 0.9rem;
 }
 .tk-calendar-scroll {
-    overflow-x: auto;
-    padding: 0.5rem 0 0.8rem;
+    overflow-x: hidden;
 }
 .tk-calendar-month-row {
     display: grid;
-    grid-auto-columns: 8px;
+    width: calc(100% - 2.1rem);
+    grid-template-columns: repeat(var(--calendar-weeks, 53), minmax(0, 1fr));
     grid-auto-flow: column;
     gap: 2px;
     margin: 0 0 0.45rem 2.1rem;
 }
 .tk-calendar-month {
-    min-width: 3rem;
+    min-width: 0;
     color: var(--muted-foreground);
     font-size: 0.75rem;
 }
 .tk-calendar-body {
     display: flex;
+    width: 100%;
     align-items: start;
     gap: 0.55rem;
 }
@@ -751,17 +809,21 @@ body {
 }
 .tk-heatmap-grid {
     display: grid;
-    grid-auto-columns: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+    grid-template-columns: repeat(var(--calendar-weeks, 53), minmax(0, 1fr));
     grid-auto-flow: column;
     grid-template-rows: repeat(7, 8px);
-    gap: 2px;
-    width: max-content;
+    column-gap: 2px;
+    row-gap: 2px;
+    width: 100%;
     transform-origin: top left;
     transition: transform 180ms ease;
 }
-.tk-heatmap-grid--3d {
-    transform: perspective(850px) rotateX(35deg);
-    margin-bottom: -2.2rem;
+.tk-chart-card {
+    border: 1px solid var(--border);
+    background: var(--card);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
 }
 .tk-chart,
 .tk-chart--small {
@@ -778,8 +840,9 @@ body {
     height: 280px;
 }
 .q-btn.tk-calendar-cell {
-    width: 8px !important;
-    min-width: 8px !important;
+    position: relative;
+    width: 100% !important;
+    min-width: 0 !important;
     height: 8px !important;
     min-height: 8px !important;
     padding: 0 !important;
@@ -792,15 +855,18 @@ body {
 .q-btn.tk-calendar-cell .q-btn__content {
     display: none;
 }
-.q-btn.tk-calendar-cell:hover {
-    z-index: 1;
+.q-btn.tk-calendar-cell:hover,
+.q-btn.tk-calendar-cell:focus-visible {
+    z-index: 5;
     filter: brightness(1.3);
     transform: scale(1.25);
 }
-.tk-heatmap-grid--3d .q-btn.tk-calendar-cell[data-level="3"],
-.tk-heatmap-grid--3d .q-btn.tk-calendar-cell[data-level="4"] {
-    box-shadow: 0 2px 3px rgb(0 0 0 / 40%);
-    transform: translateY(-2px);
+.q-btn.tk-calendar-cell--selected,
+.q-btn.tk-calendar-cell--selected:hover,
+.q-btn.tk-calendar-cell--selected:focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+    z-index: 4;
 }
 .tk-heatmap-legend {
     display: flex;
@@ -820,15 +886,25 @@ body {
     border-radius: 3px;
 }
 .tk-chart-controls {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(9rem, 0.8fr) minmax(8rem, 1fr) auto;
     align-items: center;
-    flex-wrap: wrap;
     gap: 0.6rem;
     padding: 0.75rem 0;
     border-top: 1px solid var(--border);
 }
-.tk-chart-controls .q-toggle {
-    margin-left: auto;
+.tk-chart-controls .tk-chart-control {
+    width: 100%;
+}
+.tk-chart-controls .tk-chart-control--display {
+    max-width: 11rem;
+}
+.tk-chart-controls .tk-chart-control--provider {
+    max-width: 14rem;
+}
+.tk-chart-controls .tk-chart-control--newest {
+    justify-self: end;
+    white-space: nowrap;
 }
 .tk-breakdown-metrics, .tk-fact-grid {
     display: grid;
@@ -869,6 +945,7 @@ body {
     background: var(--muted);
 }
 .tk-token-mix-segment {
+    position: relative;
     width: var(--tk-mix-size, 0%);
     min-width: 2px;
     height: 100%;
@@ -895,6 +972,11 @@ body {
 .tk-mix-4:before {
     background: #d4d4d8;
 }
+.tk-token-mix-swatch.tk-mix-0 { background: var(--q-info) !important; }
+.tk-token-mix-swatch.tk-mix-1 { background: #34d399 !important; }
+.tk-token-mix-swatch.tk-mix-2 { background: #ec4899 !important; }
+.tk-token-mix-swatch.tk-mix-3 { background: #f59e0b !important; }
+.tk-token-mix-swatch.tk-mix-4 { background: #d4d4d8 !important; }
 .tk-token-mix-swatch {
     background: var(--tk-swatch, var(--chart-1));
 }
@@ -926,11 +1008,16 @@ body {
 .tk-heatmap--orange .tk-heatmap-level-3 { background: #c86f21; }
 .tk-heatmap-grid--orange .tk-calendar-level-4,
 .tk-heatmap--orange .tk-heatmap-level-4 { background: #f59e0b; }
-.tk-heatmap-grid--blue .tk-calendar-level-1 { background: #18365b; }
-.tk-heatmap-grid--blue .tk-calendar-level-2 { background: #1c4f8a; }
-.tk-heatmap-grid--blue .tk-calendar-level-3 { background: #216bc0; }
-.tk-heatmap-grid--blue .tk-calendar-level-4 { background: #4b9bff; }
-.tk-heatmap-grid--blue .tk-calendar-level-0 { background: #151922; }
+.tk-heatmap-grid--blue .tk-calendar-level-0,
+.tk-heatmap--blue .tk-calendar-level-0 { background: #151922 !important; }
+.tk-heatmap-grid--blue .tk-calendar-level-1,
+.tk-heatmap--blue .tk-calendar-level-1 { background: #18365b !important; }
+.tk-heatmap-grid--blue .tk-calendar-level-2,
+.tk-heatmap--blue .tk-calendar-level-2 { background: #1c4f8a !important; }
+.tk-heatmap-grid--blue .tk-calendar-level-3,
+.tk-heatmap--blue .tk-calendar-level-3 { background: #216bc0 !important; }
+.tk-heatmap-grid--blue .tk-calendar-level-4,
+.tk-heatmap--blue .tk-calendar-level-4 { background: #4b9bff !important; }
 .tk-token-mix-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
@@ -941,6 +1028,32 @@ body {
     min-width: 0;
     align-items: flex-start;
     gap: 0.5rem;
+}
+.tk-token-mix-copy {
+    min-width: 0;
+}
+.tk-token-mix-label {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+}
+.tk-token-mix-values {
+    min-width: 0;
+    line-height: 1.25rem;
+}
+.tk-token-mix-amount {
+    color: var(--foreground);
+    font-size: 0.875rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.tk-token-mix-percentage {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 .tk-token-mix-swatch {
     width: 0.65rem;
@@ -956,13 +1069,54 @@ body {
         padding-left: 0.75rem;
     }
 }
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
     .tk-profile-grid {
         grid-template-columns: minmax(0, 1fr);
     }
     .tk-contribution-panel, .tk-day-panel, .tk-usage-stack {
         grid-column: 1;
         grid-row: auto;
+    }
+}
+@media (max-width: 720px) {
+    .tk-chart-controls {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tk-chart-controls .tk-chart-mode,
+    .tk-chart-controls .tk-chart-control--display,
+    .tk-chart-controls .tk-chart-control--provider,
+    .tk-chart-controls .tk-chart-control--newest {
+        max-width: none;
+        width: 100%;
+        justify-self: stretch;
+    }
+    .tk-leaderboard-header {
+        align-items: stretch;
+        flex-direction: column;
+    }
+    .tk-leaderboard-dates {
+        margin-left: 0;
+    }
+    .tk-leaderboard-dates .tk-control {
+        flex: 1;
+    }
+    .tk-leaderboard-controls,
+    .tk-profile-controls {
+        align-items: stretch;
+        flex-direction: column;
+    }
+    .tk-leaderboard-controls > .q-row,
+    .tk-profile-controls > .q-row {
+        width: 100%;
+    }
+    .tk-leaderboard-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tk-leaderboard-metric:nth-child(2) {
+        border-right: 0;
+    }
+    .tk-leaderboard-metric:nth-child(-n + 2) {
+        border-bottom: 1px solid var(--border);
     }
     .tk-profile-controls {
         align-items: stretch;
@@ -973,6 +1127,30 @@ body {
     }
 }
 @media (max-width: 600px) {
+    .tk-chart-controls {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .tk-period-tabs {
+        width: 100%;
+    }
+    .tk-period-tabs .tk-period-button {
+        flex: 1;
+        min-width: 0;
+        padding: 0 0.35rem;
+    }
+    .tk-leaderboard-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tk-leaderboard-metric:nth-child(2) {
+        border-right: 0;
+    }
+    .tk-leaderboard-metric:nth-child(-n + 2) {
+        border-bottom: 1px solid var(--border);
+    }
+    .tk-leaderboard-controls {
+        align-items: stretch;
+        flex-direction: column;
+    }
     .tk-profile-hero {
         padding: 0.9rem;
     }

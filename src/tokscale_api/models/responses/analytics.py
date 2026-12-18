@@ -3,13 +3,14 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tokscale_api.models.base import MODEL_CONFIG
 from tokscale_api.models.responses.leaderboard_entry import LeaderboardEntry
 from tokscale_api.models.responses.leaderboard_stats import LeaderboardStats
 from tokscale_api.models.responses.user_profile import DeviceStats, TokenMix, UsageOverTime, UserProfile
 
 
 class AnalyticsModel(BaseModel):
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(MODEL_CONFIG, from_attributes=True)
 
 
 class LeaderboardResponse(AnalyticsModel):

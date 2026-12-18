@@ -1,4 +1,4 @@
-from pydantic import AliasChoices, AliasGenerator, ConfigDict
+from pydantic import ConfigDict
 
 
 def to_camel(name: str) -> str:
@@ -10,8 +10,5 @@ MODEL_CONFIG = ConfigDict(
     populate_by_name=True,
     serialize_by_alias=True,
     extra="allow",
-    alias_generator=AliasGenerator(
-        validation_alias=lambda name: AliasChoices(name, to_camel(name)),
-        serialization_alias=to_camel,
-    ),
+    alias_generator=to_camel,
 )

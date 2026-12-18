@@ -18,6 +18,7 @@
     "remoteEnv": {
         "RTK_TELEMETRY_DISABLED": "1",
         "CODEGRAPH_TELEMETRY": "0",
+        "TOKSCALE_CONFIG_DIR": "/workspaces/tokscale-api/.tokscale/",
         "COPILOT_OTEL_ENABLED": "true",
         "COPILOT_OTEL_EXPORTER_TYPE": "file",
         "COPILOT_OTEL_FILE_EXPORTER_PATH": "/root/.copilot/otel/copilot-otel.jsonl",
@@ -28,15 +29,16 @@
     },
     // Features to add to the dev container. More info: https://containers.dev/features.
     "features": {
+        "ghcr.io/devcontainers/features/docker-in-docker:4": {
+            "moby": false
+        },
+        "ghcr.io/devcontainers/features/github-cli:1": {},
         "ghcr.io/devcontainers/features/git:1": {},
         "ghcr.io/devcontainers-extra/features/ripgrep:1": {},
         "ghcr.io/devcontainers-extra/features/bun:1": {},
         "ghcr.io/devcontainers-extra/features/actionlint:1": {},
         "ghcr.io/devcontainers-extra/features/pre-commit:2": {},
-        "ghcr.io/dhoeric/features/act:1": {},
-        "ghcr.io/devcontainers/features/docker-in-docker:4": {
-            "moby": false
-        }
+        "ghcr.io/dhoeric/features/act:1": {}
     },
     // Use 'forwardPorts' to make a list of ports inside the container available locally.
     // "forwardPorts": [],
@@ -93,20 +95,23 @@
                 },
                 "git.enableSmartCommit": true,
                 "git.autofetch": true,
+                "git.addAICoAuthor": "off",
+                "chat.defaultToCopilotHarness": false,
+                "chat.editor.preferCopilotHarness": false,
                 "autoDocstring.docstringFormat": "google-notypes",
                 "autoDocstring.guessTypes": true,
                 "autoDocstring.generateDocstringOnEnter": true,
                 "autoDocstring.startOnNewLine": true,
                 "telemetry.telemetryLevel": "off",
-                "git.addAICoAuthor": "off",
                 "files.eol": "\n",
                 "code-eol.highlightNonDefault": true,
                 "code-eol.highlightExtraWhitespace": true,
+                "todo-tree.ripgrep.ripgrep": "/usr/local/bin/rg",
+                "remote.localPortHost": "allInterfaces",
                 "colorize.languages": [
                     "python",
                     "css"
                 ],
-                "todo-tree.ripgrep.ripgrep": "/usr/local/bin/rg"
             },
             // Add the IDs of extensions you want installed when the container is created.
             "extensions": [

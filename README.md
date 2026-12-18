@@ -15,7 +15,7 @@
 [![Semantic Versions](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--versions-e10079.svg)](https://github.com/twsl/tokscale-api/releases)
 [![Copier](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/copier-org/copier/master/img/badge/badge-grayscale-border.json)](https://github.com/copier-org/copier)
 [![SPEC 0 — Minimum Supported Dependencies](https://img.shields.io/badge/SPEC-0-green?labelColor=%23004811&color=%235CA038)](https://scientific-python.org/specs/spec-0000/)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/twsl/tokscale-api/blob/main/LICENSE)
 
 A self-hosted social api for [tokscale](https://github.com/junhoyeo/tokscale) - Track token usage across AI coding agents from your terminal.
 
@@ -121,7 +121,7 @@ uvicorn.run(app, host="127.0.0.1", port=3000)
 ## Docs
 
 ```bash
-uv run mkdocs build -f ./mkdocs.yml -d ./_build/
+uv run mkdocs build -f ./mkdocs.yml -d ./_build/ --strict
 ```
 
 ## Update template

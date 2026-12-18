@@ -347,9 +347,7 @@ class LeaderboardService:
         today = datetime.now(UTC).date()
         if period == "all":
             return None, None
-        elif period == "month":
-            return today - timedelta(days=29), today
-        elif period in {"this_month", "this-month"}:
+        elif period in {"month", "this_month", "this-month"}:
             return today.replace(day=1), today
         elif period == "last-month":
             period_end = today.replace(day=1) - timedelta(days=1)

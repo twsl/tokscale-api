@@ -1,9 +1,10 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import Self
 
 import pytest
 
 from tokscale_api.core.database import database_session_factory, init_database
-from tokscale_api.core.submission_service import SubmissionStore
+from tokscale_api.core.submission_service import SubmissionService, SubmissionStore
 from tokscale_api.core.token_store import TokenStore
 from tokscale_api.models.requests import (
     DailyContribution,
@@ -40,10 +41,50 @@ def test_periods_match_upstream_ranges() -> None:
     month_start, month_end = LeaderboardService._parse_period("month")
     this_month_start, this_month_end = LeaderboardService._parse_period("this_month")
 
-    assert month_start == today - timedelta(days=29)
+    assert month_start == today.replace(day=1)
     assert month_end == today
     assert this_month_start == today.replace(day=1)
     assert this_month_end == today
+
+
+def test_calendar_month_period_boundaries(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tokscale_api.services import leaderboard_service
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return cls(2026, 11, 18, tzinfo=tz)
+
+    monkeypatch.setattr(leaderboard_service, "datetime", FixedDateTime)
+
+    assert leaderboard_service.LeaderboardService._parse_period("month") == (
+        date(2026, 11, 1),
+        date(2026, 11, 18),
+    )
+    assert leaderboard_service.LeaderboardService._parse_period("this_month") == (
+        date(2026, 11, 1),
+        date(2026, 11, 18),
+    )
+    assert leaderboard_service.LeaderboardService._parse_period("last-month") == (
+        date(2026, 10, 1),
+        date(2026, 10, 31),
+    )
+
+
+def test_idempotent_submission_persists_metrics_between_services(tmp_path) -> None:
+    session_factory = database_session_factory(f"sqlite:///{tmp_path / 'submission-metrics.db'}")
+    init_database(session_factory)
+    store = SubmissionStore(session_factory)
+    payload = _payload(date(2026, 11, 18), "copilot", "claude-sonnet", 40, 0.4)
+    user = UserIdentity(username="alice")
+
+    first = SubmissionService(store).submit(user, payload)
+    repeated = SubmissionService(store).submit(user, payload)
+
+    assert repeated == first
+    assert repeated.metrics is not None
+    assert repeated.metrics.total_tokens == 40
+    assert repeated.metrics.total_cost == 0.4
 
 
 def test_daily_usage_keeps_models_separate(tmp_path) -> None:

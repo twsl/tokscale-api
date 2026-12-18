@@ -372,11 +372,15 @@ class SubmissionService:
             if self._payload_adapter.dump_json(existing_payload, by_alias=True) == self._payload_adapter.dump_json(
                 payload, by_alias=True
             ):
+                existing.metrics = self._user_metrics(user.username, existing_payload)
+                self._store.add(user, existing_payload, existing)
                 return existing
             merged_payload = self._merge_payload(existing_payload, payload)
             if self._payload_adapter.dump_json(merged_payload, by_alias=True) == self._payload_adapter.dump_json(
                 existing_payload, by_alias=True
             ):
+                existing.metrics = self._user_metrics(user.username, existing_payload)
+                self._store.add(user, existing_payload, existing)
                 return existing
             payload = merged_payload
             mode = "merge"
@@ -387,8 +391,8 @@ class SubmissionService:
             mode=mode,
             warnings=self._warnings(payload),
         )
-        self._store.add(user, payload, response)
         response.metrics = self._user_metrics(user.username, payload)
+        self._store.add(user, payload, response)
         return response
 
     @staticmethod

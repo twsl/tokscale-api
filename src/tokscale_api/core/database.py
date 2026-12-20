@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine, make_url
@@ -36,6 +37,9 @@ def database_engine(database_url: str) -> Engine:
     provider = database_provider(normalized_url)
     arguments: dict[str, object] = {"future": True}
     if provider == "sqlite":
+        database = make_url(normalized_url).database
+        if database and database != ":memory:":
+            Path(database).parent.mkdir(parents=True, exist_ok=True)
         arguments["connect_args"] = {"check_same_thread": False}
         if normalized_url in {"sqlite://", "sqlite:///:memory:"}:
             arguments["poolclass"] = StaticPool

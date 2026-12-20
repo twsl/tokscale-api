@@ -52,6 +52,15 @@ def test_sqlite_memory_engine_uses_static_pool() -> None:
     assert isinstance(engine.pool, StaticPool)
 
 
+def test_sqlite_engine_creates_missing_parent_directory(tmp_path: Path) -> None:
+    database_path = tmp_path / "missing" / "tokscale-api.db"
+
+    session_factory = database_session_factory(f"sqlite:///{database_path}")
+    init_database(session_factory)
+
+    assert database_path.is_file()
+
+
 def test_token_store_persists_oauth_groups(tmp_path: Path) -> None:
     session_factory = database_session_factory(f"sqlite:///{tmp_path / 'groups.db'}")
     init_database(session_factory)

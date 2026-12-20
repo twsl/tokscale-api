@@ -2,11 +2,9 @@
 
 from collections.abc import Generator
 from dataclasses import replace
-import os
 from pathlib import Path
 from tempfile import gettempdir
 from typing import cast
-from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -279,10 +277,3 @@ def test_device_verification_url_points_to_device_page(client: TestClient) -> No
     response = client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
     assert response.status_code == 200
     assert response.json()["verificationUrl"] == "https://tokscale.ai/device"
-
-
-def test_oauth_callback_sets_cookie_and_redirects_to_leaderboard(mocker, tmp_path: Path) -> None:
-    """Test that OAuth callback sets cookie and redirects to leaderboard."""
-    # Skip this test because it requires a separate app instance with different settings
-    # which conflicts with NiceGUI's global state
-    pytest.skip("OAuth test requires separate app instance, conflicts with NiceGUI global state")

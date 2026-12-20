@@ -1,3 +1,5 @@
+import inspect
+
 from pydantic import TypeAdapter, ValidationError
 import pytest
 
@@ -22,3 +24,13 @@ def test_device_auth_request_accepts_device_name_at_max_length() -> None:
 def test_device_auth_request_requires_device_name() -> None:
     with pytest.raises(ValidationError):
         TypeAdapter(DeviceAuthRequest).validate_python({})
+
+
+def test_device_auth_request_keeps_snake_case_signature() -> None:
+    assert "device_name" in str(inspect.signature(DeviceAuthRequest))
+
+
+def test_device_auth_request_accepts_snake_case() -> None:
+    request = TypeAdapter(DeviceAuthRequest).validate_python({"device_name": "CLI"})
+
+    assert request.device_name == "CLI"

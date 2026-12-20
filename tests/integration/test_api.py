@@ -53,6 +53,21 @@ def test_create_app_disables_configured_oauth(monkeypatch: pytest.MonkeyPatch, t
     assert app.state.oauth_service is None
 
 
+def test_health_endpoint_is_available_with_nicegui(tmp_path: Path) -> None:
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'health.db'}",
+        require_oauth=False,
+    )
+
+    app = create_app(settings=settings)
+
+    with TestClient(app) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
 def test_database_migrates_display_names_into_existing_tables(tmp_path: Path) -> None:
     engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
     legacy_metadata = MetaData()

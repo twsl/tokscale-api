@@ -93,8 +93,8 @@ def create_app(
     application.include_router(oauth_router)
     application.include_router(submission_router)
     application.include_router(compatibility_router)
-    setup_nicegui(application)
     application.include_router(_health_router())
+    setup_nicegui(application)
     _register_exception_handlers(application)
     return application
 

@@ -190,6 +190,13 @@ def single_day_payload(day: date, tokens: int, cost: float) -> dict[str, object]
     return payload
 
 
+def test_device_authorization_get_redirects_to_browser_page(client: TestClient) -> None:
+    response = client.get("/api/auth/device", follow_redirects=False)
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "/device"
+
+
 def test_device_authorization_lifecycle(client: TestClient) -> None:
     initiated = client.post("/api/auth/device", json={"deviceName": "CLI on MacBook-Pro"})
 

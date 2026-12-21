@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import AnyUrl
 
 from tokscale_api.api.dependencies import get_auth_service, get_current_user
@@ -71,6 +71,11 @@ def authorize_device(
     except DeviceCodeError:
         return error_response(status_code=400, error="Invalid or expired code")
     return {"success": True}
+
+
+@router.get("/device", include_in_schema=False)
+def redirect_device_authorization_page() -> RedirectResponse:
+    return RedirectResponse(url="/device", status_code=302)
 
 
 @router.post(
